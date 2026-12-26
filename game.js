@@ -118,6 +118,9 @@
   const pressureValEl = document.getElementById('pressureVal');
   const pressureZoneEl = document.getElementById('pressureZone');
   let warnedCritical = false;
+  let warnedWarning = false;
+  let warnedLowInk = false;
+  let warnedLowProv = false;
 
   // --- Phase 2: Canvas Initialization & HiDPI Scaling ---
   function configureCanvasScale(canvas, context, logicalW, logicalH) {
@@ -137,6 +140,9 @@
   }
 
   const levelTitleEl = document.getElementById('levelTitle');
+  const levelCountEl = document.getElementById('levelCount');
+  const levelProgressFillEl = document.getElementById('levelProgressFill');
+  const levelPctEl = document.getElementById('levelPct');
   const landmarkDotsEl = document.getElementById('landmarkDots');
   const inkValEl = document.getElementById('inkVal');
   const inkBarEl = document.getElementById('inkBar');
@@ -812,6 +818,9 @@
     animShip = null;
     pingEffect = null;
     warnedCritical = false;
+    warnedWarning = false;
+    warnedLowInk = false;
+    warnedLowProv = false;
     lastCountdownTickSec = -1;
     lastMatchedFlags = { fives: false, ones: false, h: false, t: false, u: false, all: false, degStep: false };
     syncAbacusUI();
@@ -839,6 +848,12 @@
 
   function updateHUD() {
     levelTitleEl.textContent = state.title;
+    const doneCount = state.landmarks.filter(l => l.surveyed).length;
+    const totalCount = state.landmarks.length;
+    const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+    if (levelCountEl) levelCountEl.textContent = `LVL ${levelIndex + 1}/${LEVELS.length}`;
+    if (levelProgressFillEl) levelProgressFillEl.style.width = `${pct}%`;
+    if (levelPctEl) levelPctEl.textContent = `${pct}%`;
 
     // Progress dots
     landmarkDotsEl.innerHTML = '';
@@ -1122,6 +1137,7 @@
     };
 
     playSfx('ping');
+    showToast(`◎ Bearing Echo: ${String(trueDeg).padStart(3, '0')}° (~${distLg} lg)`, 'info');
     setLog(`Sounding echo: ${target.name} lies near ${String(trueDeg).padStart(3, '0')}° (~${distLg} leagues away).`);
     updateHUD();
   }
@@ -1133,7 +1149,11 @@
     state.provisions = Math.min(state.maxProvisions, state.provisions + 25);
     state.pressure = Math.max(0, state.pressure - 18);
     warnedCritical = false;
+    warnedWarning = false;
+    warnedLowInk = false;
+    warnedLowProv = false;
     playSfx('stamp');
+    showToast('✓ Resupplied: +35 Ink, +25 Prov, −18% Pressure', 'success');
     setLog('Resupplied +35 Ink, +25 Provisions, and vented −18% Pressure (1 Wax Seal).');
     updateHUD();
   }
@@ -2190,9 +2210,23 @@
       );
       const pressureMult = (state.blockedLane ? 1.35 : 1.0) * (stormNearShip ? 1.25 : 1.0);
       state.pressure = Math.min(100, state.pressure + state.pressureRate * pressureMult * dt);
+      // Phase 16: Contextual resource & pressure notifications
+      if (state.ink <= 20 && !warnedLowInk) {
+        warnedLowInk = true;
+        showToast('⚠ Low Ink — Consider Resupply', 'warning');
+      }
+      if (state.provisions <= 20 && !warnedLowProv) {
+        warnedLowProv = true;
+        showToast('⚠ Low Provisions — Sail Efficiently', 'warning');
+      }
+      if (state.pressure >= 60 && state.pressure < 85 && !warnedWarning) {
+        warnedWarning = true;
+        showToast('⚠ Pressure Warning — Stamp or Resupply', 'warning');
+      }
       if (state.pressure >= 85 && !warnedCritical) {
         warnedCritical = true;
         playSfx('reef');
+        showToast('✕ CRITICAL PRESSURE — Vent Now!', 'error');
         setLog('WARNING: Barometric pressure is CRITICAL! Stamp a landmark or Resupply to vent pressure!');
       }
       if (state.pressure >= 100 && !animShip) {

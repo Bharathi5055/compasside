@@ -121,6 +121,32 @@ body {
   box-shadow: 0 0 6px rgba(197, 58, 60, 0.7);
 }
 
+/* Phase 16: Level Progress Bar & Percent Readout */
+.level-progress-wrap {
+  width: 56px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(201, 151, 62, 0.5);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.level-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #c9973e, #52b788);
+  transition: width 0.3s ease;
+}
+
+.level-pct {
+  font-size: 0.7rem;
+  font-weight: bold;
+  color: var(--brass-bright);
+  font-variant-numeric: tabular-nums;
+  min-width: 28px;
+  text-align: right;
+}
+
 .top-actions {
   display: flex;
   gap: 8px;
@@ -417,6 +443,18 @@ body {
   background: rgba(158, 42, 43, 0.94);
   border: 1.5px solid #ffb3b3;
   color: #fff2f2;
+}
+
+.feedback-toast.warning {
+  background: rgba(156, 102, 21, 0.95);
+  border: 1.5px solid #ffd166;
+  color: #fff8e7;
+}
+
+.feedback-toast.info {
+  background: rgba(27, 59, 75, 0.95);
+  border: 1.5px solid #90e0ef;
+  color: #eefaff;
 }
 
 @keyframes tutorialPulse {
