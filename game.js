@@ -102,10 +102,13 @@
   let beadsFives = 0;  // 0..4
   let beadsOnes = 4;   // 0..4 (default = 4 leagues)
 
-  // Animation / ping state
+  // Animation / ping / FX particle state
   let pingEffect = null; // { targetX, targetY, startX, startY, timer }
   let animShip = null;   // { fromX, fromY, toX, toY, t, onDone }
   let draggingDial = false;
+  let particles = [];    // Phase 17: wax/spark/splash burst particles
+  let lastNeedleTickMark = Math.floor(bearingDeg / 15);
+  let stormFlash = 0;    // Phase 17: subtle lightning glow pulse
 
   // DOM References
   const chartCanvas = document.getElementById('chartCanvas');
@@ -243,7 +246,11 @@
 
   function playSfx(kind) {
     if (kind === 'tick') playTone(620, 0.035, 'triangle', 0.045);
-    if (kind === 'bead') playTone(380, 0.06, 'sine', 0.06);
+    if (kind === 'bead') {
+      // Tactile wooden/brass double-clack
+      playTone(410, 0.04, 'triangle', 0.065);
+      setTimeout(() => playTone(260, 0.045, 'sine', 0.05), 22);
+    }
     if (kind === 'plot') {
       playTone(220, 0.14, 'sawtooth', 0.05);
       setTimeout(() => playTone(310, 0.16, 'triangle', 0.05), 80);
@@ -722,8 +729,32 @@
     return ((deg - 90) * Math.PI) / 180;
   }
 
+  // --- Phase 17: Particle Burst Effects ---
+  function spawnParticles(x, y, color, count = 18, speed = 110) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = (0.35 + Math.random() * 0.75) * speed;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 0.65 + Math.random() * 0.45,
+        maxLife: 1.0,
+        size: 2.2 + Math.random() * 3,
+        color
+      });
+    }
+  }
+
   function setBearing(deg) {
-    bearingDeg = ((Math.round(deg) % 360) + 360) % 360;
+    const next = ((Math.round(deg) % 360) + 360) % 360;
+    const mark = Math.floor(next / 15);
+    if (gameMode === GAME_STATES.PLAYING && mark !== lastNeedleTickMark) {
+      lastNeedleTickMark = mark;
+      playSfx('tick');
+    }
+    bearingDeg = next;
     bearingSlider.value = bearingDeg;
     const padded = String(bearingDeg).padStart(3, '0');
     bearingReadoutEl.textContent = `${padded}° ${compassLabel(bearingDeg)}`;
@@ -817,6 +848,8 @@
     };
     animShip = null;
     pingEffect = null;
+    particles = [];
+    stormFlash = 0;
     warnedCritical = false;
     warnedWarning = false;
     warnedLowInk = false;
@@ -1083,6 +1116,7 @@
       state.provisions = Math.max(0, state.provisions - lostProv);
       state.pressure = Math.min(100, state.pressure + anim.hitReefs.length * 18);
       notes.push(`Grazed ${anim.hitReefs.map(r => r.label).join(' & ')} (−${dmg}% Hull, +${anim.hitReefs.length * 18}% Pressure).`);
+      spawnParticles(state.ship.x, state.ship.y, '#ef474a', 18, 125);
       showToast(`✕ Reef Hit! −${dmg}% Hull`, 'error');
       playSfx('reef');
     }
@@ -1095,6 +1129,7 @@
         state.wax += 1;
         state.pressure = Math.max(0, state.pressure - 28);
         newlyFound += 1;
+        spawnParticles(lm.x, lm.y, '#e9c26b', 24, 140);
         notes.push(`Stamped ${lm.name} (+1 Wax Seal, −28% Pressure)!`);
       }
     });
@@ -1159,6 +1194,7 @@
   }
 
   function triggerDefeat(failReason) {
+    spawnParticles(state.ship.x, state.ship.y, '#ef474a', 34, 165);
     setGameMode(GAME_STATES.DEFEAT);
     playSfx('lose');
     modalSeal.textContent = '☠';
@@ -1215,6 +1251,8 @@
     if (ledger.allValid) {
       state.ledgerLocked = true;
       updateHUD();
+      spawnParticles(CHART_WIDTH * 0.5, CHART_HEIGHT * 0.45, '#e9c26b', 38, 190);
+      spawnParticles(CHART_WIDTH * 0.5, CHART_HEIGHT * 0.45, '#95d5b2', 24, 155);
       setGameMode(GAME_STATES.VICTORY);
       playSfx('win');
       const isLastLevel = levelIndex === LEVELS.length - 1;
@@ -1478,6 +1516,33 @@
     vig.addColorStop(1, palette.vignette);
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
+
+    // Phase 17: Critical pressure redline pulsing border vignette
+    if (state && state.pressure >= 85) {
+      const pulseAlpha = 0.16 + (Math.sin(now * 0.009) + 1) * 0.12;
+      const danger = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.28, w * 0.5, h * 0.5, w * 0.62);
+      danger.addColorStop(0, 'rgba(239, 71, 74, 0)');
+      danger.addColorStop(1, `rgba(239, 71, 74, ${pulseAlpha.toFixed(3)})`);
+      ctx.fillStyle = danger;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Phase 17: Subtle storm lightning flash glow
+    if (stormFlash > 0.01) {
+      ctx.fillStyle = `rgba(220, 240, 255, ${(stormFlash * 0.22).toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Phase 17: Render active particles (wax stamps, splashes, victory sparks)
+    particles.forEach(p => {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
   }
 
   // --- Rendering: Nautical Chart ---
@@ -2144,6 +2209,18 @@
 
   // --- Phase 2 & 3: Main Game Loop (State-Gated Delta-Time Update + Render) ---
   function update(dt) {
+    // Phase 17: Always decay particles & storm flash smoothly
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+    if (stormFlash > 0) stormFlash = Math.max(0, stormFlash - dt * 2.8);
+
     if (gameMode !== GAME_STATES.PLAYING) return;
 
     // Update expedition countdown timer & pressure accumulation
@@ -2176,6 +2253,7 @@
           state.wind.angleDeg = nextAngle;
           state.wind.strengthPx = 20 + Math.round(Math.random() * 14);
           state.wind.label = `Storm Gust (${nextAngle}°)`;
+          stormFlash = 1.0; // flash lightning on declination shift!
           windTextEl.textContent = state.wind.label;
           windArrowEl.style.transform = `rotate(${nextAngle - 90}deg)`;
           setLog(`Declination shift! Wind rotated to ${nextAngle}°. Re-check your Azimuth Needle.`);
