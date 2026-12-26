@@ -141,6 +141,15 @@
   const estProvEl = document.getElementById('estProv');
   const rodFivesEl = document.getElementById('rodFives');
   const rodOnesEl = document.getElementById('rodOnes');
+  const countFivesEl = document.getElementById('countFives');
+  const countOnesEl = document.getElementById('countOnes');
+  const clearAbacusBtn = document.getElementById('clearAbacusBtn');
+  const colHundredsEl = document.getElementById('colHundreds');
+  const colTensEl = document.getElementById('colTens');
+  const colUnitsEl = document.getElementById('colUnits');
+  const valHundredsEl = document.getElementById('valHundreds');
+  const valTensEl = document.getElementById('valTens');
+  const valUnitsEl = document.getElementById('valUnits');
   const objectiveListEl = document.getElementById('objectiveList');
 
   const plotBtn = document.getElementById('plotBtn');
@@ -219,31 +228,118 @@
     }
   }
 
-  // --- Abacus Setup ---
+  // --- Phase 5: Interactive Abacus Rig (Horizontal Tracks + Vertical Columns) ---
+  function positionHorizontalBeads(rodEl, activeCount) {
+    const beads = Array.from(rodEl.querySelectorAll('.bead'));
+    const trackW = rodEl.clientWidth || 196;
+    const beadW = 24;
+    const gap = 2;
+    const pad = 4;
+
+    beads.forEach((bead, idx) => {
+      const isActive = idx < activeCount;
+      bead.classList.toggle('active', isActive);
+      // Active beads slide cleanly to the LEFT active zone; resting beads pack on the RIGHT
+      if (isActive) {
+        bead.style.left = `${pad + idx * (beadW + gap)}px`;
+      } else {
+        const restOrder = beads.length - 1 - idx;
+        bead.style.left = `${Math.max(pad, trackW - pad - beadW - restOrder * (beadW + gap))}px`;
+      }
+    });
+  }
+
+  function positionVerticalBeads(colEl, activeCount, maxBeads) {
+    const beads = Array.from(colEl.querySelectorAll('.v-bead'));
+    const trackH = colEl.clientHeight || 92;
+    const beadH = 10;
+    const step = Math.floor((trackH - 14) / Math.max(1, maxBeads));
+    const pad = 4;
+
+    beads.forEach((bead, idx) => {
+      const isActive = idx < activeCount;
+      bead.classList.toggle('active', isActive);
+      // Active beads rise to the TOP counting beam; inactive rest at the BOTTOM
+      if (isActive) {
+        bead.style.top = `${pad + idx * Math.min(step, 11)}px`;
+      } else {
+        const restOrder = beads.length - 1 - idx;
+        bead.style.top = `${Math.max(pad, trackH - pad - beadH - restOrder * Math.min(step, 11))}px`;
+      }
+    });
+  }
+
   function buildAbacusRods() {
+    // Horizontal distance rods (5s and 1s)
     [
       { el: rodFivesEl, unit: 5 },
       { el: rodOnesEl, unit: 1 }
     ].forEach(({ el, unit }) => {
-      el.innerHTML = '';
+      el.querySelectorAll('.bead').forEach(n => n.remove());
       for (let i = 1; i <= 4; i++) {
         const bead = document.createElement('button');
         bead.type = 'button';
         bead.className = 'bead';
-        bead.title = `Set ${i * unit} leagues on ${unit}s rod`;
+        bead.title = `Slide ${i} bead${i > 1 ? 's' : ''} (${i * unit} leagues)`;
         bead.addEventListener('click', () => {
           if (gameMode !== GAME_STATES.PLAYING || animShip) return;
-          if (unit === 5) {
-            beadsFives = (beadsFives === i) ? i - 1 : i;
-          } else {
-            beadsOnes = (beadsOnes === i) ? i - 1 : i;
-          }
+          if (unit === 5) beadsFives = (beadsFives === i) ? i - 1 : i;
+          else beadsOnes = (beadsOnes === i) ? i - 1 : i;
           playSfx('bead');
           syncAbacusUI();
         });
         el.appendChild(bead);
       }
     });
+
+    // Vertical azimuth-degree counting columns (100s max 3, 10s max 5 paired x2, 1s max 5 paired x2)
+    [
+      { el: colHundredsEl, count: 3, stepVal: 100 },
+      { el: colTensEl, count: 9, stepVal: 10 },
+      { el: colUnitsEl, count: 9, stepVal: 1 }
+    ].forEach(({ el, count, stepVal }) => {
+      el.innerHTML = '';
+      for (let i = 1; i <= count; i++) {
+        const vb = document.createElement('button');
+        vb.type = 'button';
+        vb.className = 'v-bead';
+        vb.title = `Set ${stepVal}° place to ${i}`;
+        vb.addEventListener('click', () => {
+          if (gameMode !== GAME_STATES.PLAYING || animShip) return;
+          const h = Math.floor(bearingDeg / 100);
+          const t = Math.floor((bearingDeg % 100) / 10);
+          const u = bearingDeg % 10;
+          let nh = h, nt = t, nu = u;
+          if (stepVal === 100) nh = (h === i) ? i - 1 : i;
+          if (stepVal === 10) nt = (t === i) ? i - 1 : i;
+          if (stepVal === 1) nu = (u === i) ? i - 1 : i;
+          const next = Math.min(359, nh * 100 + nt * 10 + nu);
+          setBearing(next);
+          playSfx('bead');
+        });
+        el.appendChild(vb);
+      }
+    });
+
+    clearAbacusBtn.addEventListener('click', () => {
+      if (gameMode !== GAME_STATES.PLAYING || animShip) return;
+      beadsFives = 0;
+      beadsOnes = 0;
+      playSfx('tick');
+      syncAbacusUI();
+    });
+  }
+
+  function syncVerticalAbacusColumns() {
+    const h = Math.floor(bearingDeg / 100);
+    const t = Math.floor((bearingDeg % 100) / 10);
+    const u = bearingDeg % 10;
+    valHundredsEl.textContent = h;
+    valTensEl.textContent = t;
+    valUnitsEl.textContent = u;
+    positionVerticalBeads(colHundredsEl, h, 3);
+    positionVerticalBeads(colTensEl, t, 9);
+    positionVerticalBeads(colUnitsEl, u, 9);
   }
 
   function getDistanceLeagues() {
@@ -258,15 +354,17 @@
   }
 
   function syncAbacusUI() {
-    Array.from(rodFivesEl.children).forEach((b, idx) => b.classList.toggle('active', idx < beadsFives));
-    Array.from(rodOnesEl.children).forEach((b, idx) => b.classList.toggle('active', idx < beadsOnes));
+    positionHorizontalBeads(rodFivesEl, beadsFives);
+    positionHorizontalBeads(rodOnesEl, beadsOnes);
+    countFivesEl.textContent = beadsFives;
+    countOnesEl.textContent = beadsOnes;
 
     const leagues = getDistanceLeagues();
     distanceReadoutEl.textContent = `${leagues} League${leagues === 1 ? '' : 's'}`;
     const cost = getCourseCost(leagues);
     estInkEl.textContent = `${cost.ink} Ink`;
     estProvEl.textContent = `${cost.prov} Prov`;
-    plotBtn.disabled = !!animShip || state.finished || leagues === 0;
+    plotBtn.disabled = gameMode !== GAME_STATES.PLAYING || !!animShip || leagues === 0;
   }
 
   // --- Bearing helpers ---
@@ -287,6 +385,7 @@
     const padded = String(bearingDeg).padStart(3, '0');
     bearingReadoutEl.textContent = `${padded}° ${compassLabel(bearingDeg)}`;
     drawDial();
+    syncVerticalAbacusColumns();
   }
 
   // --- Phase 3: Centralized State Transitions & Timer Helpers ---
@@ -1339,6 +1438,8 @@
 
   window.addEventListener('resize', () => {
     initCanvasSystem();
+    syncAbacusUI();
+    syncVerticalAbacusColumns();
   });
 
   // Boot in MENU state
