@@ -1,6 +1,17 @@
 (() => {
   'use strict';
 
+  // Phase 2: Logical Canvas Dimensions & Scaling
+  const CHART_WIDTH = 760;
+  const CHART_HEIGHT = 500;
+  const DIAL_SIZE = 210;
+  let canvasDpr = 1;
+
+  // Main Loop Timing State
+  let lastFrameTime = 0;
+  let fpsEstimate = 60;
+  let rafId = null;
+
   const LEAGUE_PX = 24; // 1 league = 24 chart pixels
   const SURVEY_RADIUS = 28; // how close a plotted point must land to chart a landmark
 
@@ -77,6 +88,21 @@
   const ctx = chartCanvas.getContext('2d');
   const dialCanvas = document.getElementById('dialCanvas');
   const dctx = dialCanvas.getContext('2d');
+
+  // --- Phase 2: Canvas Initialization & HiDPI Scaling ---
+  function configureCanvasScale(canvas, context, logicalW, logicalH) {
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    canvas.width = Math.round(logicalW * dpr);
+    canvas.height = Math.round(logicalH * dpr);
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return dpr;
+  }
+
+  function initCanvasSystem() {
+    canvasDpr = configureCanvasScale(chartCanvas, ctx, CHART_WIDTH, CHART_HEIGHT);
+    configureCanvasScale(dialCanvas, dctx, DIAL_SIZE, DIAL_SIZE);
+    drawDial();
+  }
 
   const levelTitleEl = document.getElementById('levelTitle');
   const landmarkDotsEl = document.getElementById('landmarkDots');
@@ -335,8 +361,8 @@
       dx += Math.cos(wRad) * state.wind.strengthPx;
       dy += Math.sin(wRad) * state.wind.strengthPx;
     }
-    const nx = Math.max(24, Math.min(chartCanvas.width - 24, startX + dx));
-    const ny = Math.max(24, Math.min(chartCanvas.height - 24, startY + dy));
+    const nx = Math.max(24, Math.min(CHART_WIDTH - 24, startX + dx));
+    const ny = Math.max(24, Math.min(CHART_HEIGHT - 24, startY + dy));
     return { x: nx, y: ny };
   }
 
@@ -532,8 +558,8 @@
 
   // --- Rendering: Nautical Chart ---
   function drawChart(now) {
-    const w = chartCanvas.width;
-    const h = chartCanvas.height;
+    const w = CHART_WIDTH;
+    const h = CHART_HEIGHT;
 
     // Ocean gradient base
     const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 60, w * 0.5, h * 0.5, 520);
@@ -750,7 +776,6 @@
       ctx.arc(pingEffect.targetX, pingEffect.targetY, ringR, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
-      pingEffect.timer -= 0.008;
     }
 
     // Ship marker (interpolated if sailing)
@@ -792,10 +817,10 @@
 
   // --- Rendering: Brass Azimuth Dial ---
   function drawDial() {
-    const cx = dialCanvas.width / 2;
-    const cy = dialCanvas.height / 2;
+    const cx = DIAL_SIZE / 2;
+    const cy = DIAL_SIZE / 2;
     const r = 88;
-    dctx.clearRect(0, 0, dialCanvas.width, dialCanvas.height);
+    dctx.clearRect(0, 0, DIAL_SIZE, DIAL_SIZE);
 
     // Outer brass bezel
     const rim = dctx.createRadialGradient(cx - 18, cy - 18, 12, cx, cy, r + 14);
@@ -901,8 +926,8 @@
   chartCanvas.addEventListener('click', e => {
     if (animShip || state.finished) return;
     const rect = chartCanvas.getBoundingClientRect();
-    const scaleX = chartCanvas.width / rect.width;
-    const scaleY = chartCanvas.height / rect.height;
+    const scaleX = CHART_WIDTH / rect.width;
+    const scaleY = CHART_HEIGHT / rect.height;
     const mx = (e.clientX - rect.left) * scaleX;
     const my = (e.clientY - rect.top) * scaleY;
     const deg = (Math.atan2(my - state.ship.y, mx - state.ship.x) * 180) / Math.PI + 90;
@@ -949,23 +974,51 @@
     loadLevel(won ? levelIndex : 0);
   });
 
-  // Animation loop
-  function frame(now) {
+  // --- Phase 2: Main Game Loop (Delta-Time Update + Render) ---
+  function update(dt) {
     if (animShip) {
-      animShip.t += 0.032;
+      // Complete a plotted voyage in ~0.55 seconds regardless of refresh rate
+      animShip.t += dt * 1.8;
       if (animShip.t >= 1) {
         animShip.t = 1;
         finishLeg(animShip);
       }
     }
-    drawChart(now);
-    requestAnimationFrame(frame);
+
+    if (pingEffect && pingEffect.timer > 0) {
+      pingEffect.timer = Math.max(0, pingEffect.timer - dt * 0.55);
+      if (pingEffect.timer === 0) pingEffect = null;
+    }
   }
+
+  function render(now) {
+    drawChart(now);
+  }
+
+  function gameLoop(now) {
+    if (!lastFrameTime) lastFrameTime = now;
+    const rawDt = (now - lastFrameTime) / 1000;
+    const dt = Math.min(0.05, Math.max(0, rawDt)); // clamp dt to prevent jumps on tab switch
+    lastFrameTime = now;
+
+    if (rawDt > 0) {
+      const instantFps = 1 / rawDt;
+      fpsEstimate = fpsEstimate * 0.9 + instantFps * 0.1;
+    }
+
+    update(dt);
+    render(now);
+    rafId = requestAnimationFrame(gameLoop);
+  }
+
+  window.addEventListener('resize', () => {
+    initCanvasSystem();
+  });
 
   // Boot
   buildAbacusRods();
   setBearing(45);
   loadLevel(0);
-  drawDial();
-  requestAnimationFrame(frame);
+  initCanvasSystem();
+  rafId = requestAnimationFrame(gameLoop);
 })();
