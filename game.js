@@ -136,6 +136,7 @@
 
   const bearingReadoutEl = document.getElementById('bearingReadout');
   const bearingSlider = document.getElementById('bearingSlider');
+  const steerHintEl = document.getElementById('steerHint');
   const distanceReadoutEl = document.getElementById('distanceReadout');
   const estInkEl = document.getElementById('estInk');
   const estProvEl = document.getElementById('estProv');
@@ -602,17 +603,40 @@
     positionVerticalBeads(colTensEl, t, 9);
     positionVerticalBeads(colUnitsEl, u, 9);
     updateColumnSumsUI();
+    if (steerHintEl) steerHintEl.textContent = getSteerFeedback(getNearestTargetValues());
+    drawDial();
   }
 
   function getDistanceLeagues() {
     return beadsFives * 5 + beadsOnes;
   }
 
+  // --- Phase 8: Resource Adjustment Rules (Headwind/Tailwind) ---
   function getCourseCost(leagues) {
-    if (leagues <= 0) return { ink: 0, prov: 0 };
+    if (leagues <= 0) return { ink: 0, prov: 0, windNote: '' };
     const ink = Math.max(4, Math.round(leagues * 2.5 + 2));
-    const prov = Math.max(3, Math.round(leagues * 2.0 + 2));
-    return { ink, prov };
+    let prov = Math.max(3, Math.round(leagues * 2.0 + 2));
+    let windNote = '';
+
+    if (state && state.wind && state.wind.strengthPx > 0) {
+      const diff = Math.abs((((bearingDeg - state.wind.angleDeg) % 360) + 540) % 360 - 180);
+      if (diff <= 45) {
+        prov = Math.max(2, Math.round(prov * 0.85));
+        windNote = ' (Tailwind −15%)';
+      } else if (diff >= 135) {
+        prov = Math.round(prov * 1.2);
+        windNote = ' (Headwind +20%)';
+      }
+    }
+    return { ink, prov, windNote };
+  }
+
+  function getSteerFeedback(target) {
+    if (!target) return '◎ All landmarks charted';
+    const delta = ((((target.targetDeg - bearingDeg) % 360) + 540) % 360) - 180;
+    if (Math.abs(delta) <= 4) return `◎ On heading for ${target.name}`;
+    if (delta > 0) return `↻ Steer +${delta}° Starboard`;
+    return `↺ Steer ${delta}° Port`;
   }
 
   function syncAbacusUI() {
@@ -625,9 +649,10 @@
     distanceReadoutEl.textContent = `${leagues} League${leagues === 1 ? '' : 's'}`;
     const cost = getCourseCost(leagues);
     estInkEl.textContent = `${cost.ink} Ink`;
-    estProvEl.textContent = `${cost.prov} Prov`;
+    estProvEl.textContent = `${cost.prov} Prov${cost.windNote}`;
     plotBtn.disabled = gameMode !== GAME_STATES.PLAYING || !!animShip || leagues === 0;
     updateColumnSumsUI();
+    drawDial();
   }
 
   // --- Bearing helpers ---
@@ -647,8 +672,18 @@
     bearingSlider.value = bearingDeg;
     const padded = String(bearingDeg).padStart(3, '0');
     bearingReadoutEl.textContent = `${padded}° ${compassLabel(bearingDeg)}`;
-    drawDial();
+
+    // Sync cost preview (wind adjustment depends on heading) & directional hint
+    const cost = getCourseCost(getDistanceLeagues());
+    estInkEl.textContent = `${cost.ink} Ink`;
+    estProvEl.textContent = `${cost.prov} Prov${cost.windNote}`;
+
+    if (steerHintEl) {
+      steerHintEl.textContent = getSteerFeedback(getNearestTargetValues());
+    }
+
     syncVerticalAbacusColumns();
+    drawDial();
   }
 
   // --- Phase 3: Centralized State Transitions & Timer Helpers ---
@@ -780,6 +815,8 @@
     });
 
     updateColumnSumsUI();
+    if (steerHintEl) steerHintEl.textContent = getSteerFeedback(getNearestTargetValues());
+    drawDial();
   }
 
   // --- Geometry helpers ---
@@ -1524,6 +1561,48 @@
     dctx.fillText('S', cx, cy + r - 24);
     dctx.fillText('W', cx - r + 24, cy);
 
+    // Phase 8: Target bearing ghost marker & distance ring echo on dial
+    const target = getNearestTargetValues();
+    if (target) {
+      const tRad = bearingToRad(target.targetDeg);
+      const nRadPre = bearingToRad(bearingDeg);
+      const delta = ((((target.targetDeg - bearingDeg) % 360) + 540) % 360) - 180;
+
+      // Subtle turn arc between current needle and target heading
+      if (Math.abs(delta) > 2 && (!state.fogEnabled || pingEffect)) {
+        dctx.strokeStyle = 'rgba(45, 106, 79, 0.45)';
+        dctx.lineWidth = 4;
+        dctx.beginPath();
+        dctx.arc(cx, cy, r - 20, nRadPre, tRad, delta < 0);
+        dctx.stroke();
+      }
+
+      // Target triangular marker on outer rim
+      if (!state.fogEnabled || pingEffect) {
+        dctx.save();
+        dctx.translate(cx, cy);
+        dctx.rotate(tRad + Math.PI / 2);
+        dctx.fillStyle = '#2d6a4f';
+        dctx.beginPath();
+        dctx.moveTo(0, -r + 2);
+        dctx.lineTo(5, -r + 11);
+        dctx.lineTo(-5, -r + 11);
+        dctx.closePath();
+        dctx.fill();
+        dctx.restore();
+      }
+    }
+
+    // Distance reach arc reflecting current Abacus leagues (0..24 lg)
+    const reachRatio = Math.min(1, getDistanceLeagues() / 24);
+    if (reachRatio > 0) {
+      dctx.strokeStyle = 'rgba(168, 41, 43, 0.45)';
+      dctx.lineWidth = 3;
+      dctx.beginPath();
+      dctx.arc(cx, cy, r + 5, -Math.PI / 2, -Math.PI / 2 + reachRatio * Math.PI * 2);
+      dctx.stroke();
+    }
+
     // Azimuth needle
     const nRad = bearingToRad(bearingDeg);
     dctx.save();
@@ -1569,6 +1648,7 @@
   }
 
   dialCanvas.addEventListener('pointerdown', e => {
+    if (gameMode !== GAME_STATES.PLAYING || animShip) return;
     draggingDial = true;
     dialCanvas.setPointerCapture(e.pointerId);
     updateBearingFromPointer(e);
