@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Azimuth Atlas — Nautical Cartographer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="desk-frame">
+    <!-- Top Header / Brass Plaque -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="compass-icon" aria-hidden="true">✦</span>
+        <div>
+          <h1>Azimuth Atlas</h1>
+          <p class="subtitle">Royal Nautical Cartography Expedition</p>
+        </div>
+      </div>
+
+      <div class="level-badge" id="levelBadge">
+        <span class="badge-label">CHART</span>
+        <strong id="levelTitle">I · Sunlit Atoll</strong>
+        <span class="progress-dots" id="landmarkDots"></span>
+      </div>
+
+      <div class="top-actions">
+        <button id="soundToggle" class="icon-btn" title="Toggle Audio">🔊</button>
+        <button id="designToggle" class="icon-btn" title="Phase 1 Design Notes">📜 Rules</button>
+        <button id="restartBtn" class="icon-btn" title="Restart Current Level">↻ Reset</button>
+      </div>
+    </header>
+
+    <!-- Main Workspace: Chart + Brass Instrument Panel -->
+    <main class="workspace">
+      <!-- Left: Parchment Nautical Chart -->
+      <section class="chart-panel" aria-label="Nautical Chart">
+        <div class="chart-header">
+          <div class="resource-strip">
+            <div class="res-card" id="inkCard" title="Spent to plot rhumb lines on the chart">
+              <span class="res-icon">🖋️</span>
+              <div class="res-info">
+                <span class="res-label">INK</span>
+                <strong id="inkVal">120</strong>
+              </div>
+              <div class="res-bar"><div id="inkBar" class="res-fill ink-fill"></div></div>
+            </div>
+
+            <div class="res-card" id="provCard" title="Consumed by sailing legs and storms">
+              <span class="res-icon">🍞</span>
+              <div class="res-info">
+                <span class="res-label">PROVISIONS</span>
+                <strong id="provVal">100</strong>
+              </div>
+              <div class="res-bar"><div id="provBar" class="res-fill prov-fill"></div></div>
+            </div>
+
+            <div class="res-card" id="hullCard" title="Damaged by reefs and squalls">
+              <span class="res-icon">🛡️</span>
+              <div class="res-info">
+                <span class="res-label">HULL</span>
+                <strong id="hullVal">100%</strong>
+              </div>
+              <div class="res-bar"><div id="hullBar" class="res-fill hull-fill"></div></div>
+            </div>
+
+            <div class="res-card" id="waxCard" title="Earned at landmarks; spend to Ping Bearing or Refill Ink">
+              <span class="res-icon">🔴</span>
+              <div class="res-info">
+                <span class="res-label">WAX SEALS</span>
+                <strong id="waxVal">2</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="wind-indicator" id="windIndicator" title="Level 2 crosswind pushes your plotted endpoint">
+            <span class="wind-label">WIND</span>
+            <span id="windArrow" class="wind-arrow">→</span>
+            <strong id="windText">Calm (0°)</strong>
+          </div>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="chartCanvas" width="760" height="500"></canvas>
+          <div class="chart-corner tl"></div>
+          <div class="chart-corner tr"></div>
+          <div class="chart-corner bl"></div>
+          <div class="chart-corner br"></div>
+        </div>
+
+        <div class="log-strip" id="logStrip">
+          <span class="log-tag">LOGBOOK</span>
+          <span id="logText">Rotate the Azimuth Needle and slide the Abacus beads to chart your first landmark.</span>
+        </div>
+      </section>
+
+      <!-- Right: Azimuth-Needle Abacus Instrument -->
+      <aside class="instrument-panel" aria-label="Azimuth Needle Abacus">
+        <!-- 1. Azimuth Compass Dial -->
+        <div class="brass-box">
+          <div class="box-title">
+            <span>AZIMUTH NEEDLE</span>
+            <strong id="bearingReadout">045° NE</strong>
+          </div>
+
+          <div class="dial-container">
+            <canvas id="dialCanvas" width="210" height="210"></canvas>
+          </div>
+
+          <div class="dial-controls">
+            <button id="degMinus5" class="mini-btn" title="Rotate -5°">−5°</button>
+            <input type="range" id="bearingSlider" min="0" max="359" value="45" />
+            <button id="degPlus5" class="mini-btn" title="Rotate +5°">+5°</button>
+          </div>
+          <p class="hint-text">Drag the needle, use the slider, or press ← / → keys</p>
+        </div>
+
+        <!-- 2. Sliding-Bead Distance Abacus -->
+        <div class="brass-box">
+          <div class="box-title">
+            <span>DISTANCE ABACUS</span>
+            <strong id="distanceReadout">4 Leagues</strong>
+          </div>
+
+          <div class="abacus-frame">
+            <!-- Rod 1: Fives -->
+            <div class="abacus-row">
+              <span class="rod-label">5s</span>
+              <div class="rod" id="rodFives" data-unit="5" role="group" aria-label="Five-league beads">
+                <!-- 4 beads generated by JS -->
+              </div>
+            </div>
+            <!-- Rod 2: Ones -->
+            <div class="abacus-row">
+              <span class="rod-label">1s</span>
+              <div class="rod" id="rodOnes" data-unit="1" role="group" aria-label="One-league beads">
+                <!-- 4 beads generated by JS -->
+              </div>
+            </div>
+          </div>
+
+          <div class="cost-preview">
+            <span>Est. Cost:</span>
+            <strong id="estInk">12 Ink</strong> ·
+            <strong id="estProv">10 Prov</strong>
+          </div>
+        </div>
+
+        <!-- 3. Actions -->
+        <div class="brass-box actions-box">
+          <button id="plotBtn" class="primary-btn">✒ Plot & Sail Course</button>
+
+          <div class="secondary-actions">
+            <button id="pingBtn" class="sec-btn" title="Spend 1 Wax Seal to pulse the bearing of the nearest uncharted landmark">
+              ◎ Ping Bearing<br /><small>(1 Wax Seal)</small>
+            </button>
+            <button id="refillBtn" class="sec-btn" title="Spend 1 Wax Seal to replenish +35 Ink & +25 Provisions">
+              ⚗ Resupply<br /><small>(1 Wax Seal)</small>
+            </button>
+          </div>
+
+          <div class="objective-list">
+            <div class="obj-title">CHART OBJECTIVES</div>
+            <ul id="objectiveList"></ul>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Overlay Modal: Win / Lose / Level Clear -->
+  <div id="modalOverlay" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="wax-seal-stamp" id="modalSeal">★</div>
+      <h2 id="modalTitle">Chart Complete</h2>
+      <p id="modalBody">All landmarks have been recorded in the Royal Atlas.</p>
+      <div class="modal-stats" id="modalStats"></div>
+      <div class="modal-actions">
+        <button id="modalPrimaryBtn" class="primary-btn">Proceed to Chart II</button>
+        <button id="modalSecondaryBtn" class="sec-btn">Replay Level</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rules / Phase 1 Design Modal -->
+  <div id="designOverlay" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card design-card">
+      <h2>Phase 1 — Game Concept & Design</h2>
+      <div class="design-grid">
+        <div>
+          <h3>1. Nautical Cartographer Theme</h3>
+          <p>You are a Royal Cartographer charting unknown archipelagos on aged parchment using brass navigation instruments, ink rhumb lines, and crimson wax seals.</p>
+        </div>
+        <div>
+          <h3>2. Resource-Management Rules</h3>
+          <p><strong>Ink</strong> plots lines (cost scales with leagues). <strong>Provisions</strong> fuel every voyage. <strong>Hull</strong> drops on reefs/storms. <strong>Wax Seals</strong> are earned per landmark and spent on <em>Ping Bearing</em> or <em>Resupply</em>.</p>
+        </div>
+        <div>
+          <h3>3. Azimuth-Needle Abacus</h3>
+          <p>Rotate the brass <strong>Azimuth Needle</strong> (0°–359°) to set heading, and slide <strong>5-league</strong> & <strong>1-league beads</strong> on the abacus rods to lock exact sailing distance before plotting.</p>
+        </div>
+        <div>
+          <h3>4. Win & Lose Conditions</h3>
+          <p><strong>Win:</strong> Survey every uncharted landmark on the chart. Clear both levels to earn your Cartographer Rank.<br /><strong>Lose:</strong> Hull reaches 0%, Provisions run dry, or Ink runs out with no Wax Seal to resupply.</p>
+        </div>
+      </div>
+      <div class="progression-note">
+        <strong>Two-Level Progression:</strong>
+        <span>Chart I (Sunlit Atoll): Calm seas, 3 landmarks, gentle shoals.</span> →
+        <span>Chart II (Tempest Archipelago): 5 landmarks, fog-of-war rings, jagged reefs, and crosswind drift you must compensate for!</span>
+      </div>
+      <button id="closeDesignBtn" class="primary-btn" style="margin-top:12px;">Return to Desk</button>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

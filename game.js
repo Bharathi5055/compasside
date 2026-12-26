@@ -1,0 +1,971 @@
+(() => {
+  'use strict';
+
+  const LEAGUE_PX = 24; // 1 league = 24 chart pixels
+  const SURVEY_RADIUS = 28; // how close a plotted point must land to chart a landmark
+
+  // Two-Level Progression Data
+  const LEVELS = [
+    {
+      id: 1,
+      title: 'I · Sunlit Atoll',
+      ink: 120,
+      maxInk: 120,
+      provisions: 100,
+      maxProvisions: 100,
+      hull: 100,
+      wax: 2,
+      start: { x: 110, y: 400 },
+      wind: { angleDeg: 0, strengthPx: 0, label: 'Calm (0°)' },
+      fogEnabled: false,
+      landmarks: [
+        { id: 'lm1', name: 'Coral Lighthouse', x: 290, y: 270, radius: 18, surveyed: false },
+        { id: 'lm2', name: 'Saffron Cove', x: 520, y: 180, radius: 19, surveyed: false },
+        { id: 'lm3', name: 'Meridian Arch', x: 640, y: 375, radius: 20, surveyed: false }
+      ],
+      reefs: [
+        { x: 390, y: 330, r: 34, label: 'Shoal' },
+        { x: 430, y: 120, r: 28, label: 'Barnacle Reef' }
+      ]
+    },
+    {
+      id: 2,
+      title: 'II · Tempest Archipelago',
+      ink: 130,
+      maxInk: 130,
+      provisions: 105,
+      maxProvisions: 105,
+      hull: 100,
+      wax: 2,
+      start: { x: 95, y: 255 },
+      wind: { angleDeg: 20, strengthPx: 26, label: 'E-NE Gust (1.1 lg)' },
+      fogEnabled: true,
+      landmarks: [
+        { id: 'lm1', name: 'Amber Cay', x: 265, y: 130, radius: 17, surveyed: false },
+        { id: 'lm2', name: 'Basalt Spire', x: 470, y: 115, radius: 17, surveyed: false },
+        { id: 'lm3', name: 'Twin Bell Buoy', x: 650, y: 225, radius: 18, surveyed: false },
+        { id: 'lm4', name: 'Whispering Shoal', x: 530, y: 390, radius: 18, surveyed: false },
+        { id: 'lm5', name: 'Crown Atoll', x: 295, y: 395, radius: 19, surveyed: false }
+      ],
+      reefs: [
+        { x: 345, y: 235, r: 36, label: 'Jagged Reef' },
+        { x: 515, y: 255, r: 32, label: 'Squall Rock' },
+        { x: 190, y: 350, r: 26, label: 'Fang Shoal' },
+        { x: 625, y: 345, r: 25, label: 'Siren Bank' }
+      ]
+    }
+  ];
+
+  // Game State
+  let levelIndex = 0;
+  let state = null;
+  let soundOn = true;
+  let audioCtx = null;
+
+  // Instrument state
+  let bearingDeg = 45; // 0 = North, 90 = East, 180 = South, 270 = West
+  let beadsFives = 0;  // 0..4
+  let beadsOnes = 4;   // 0..4 (default = 4 leagues)
+
+  // Animation / ping state
+  let pingEffect = null; // { targetX, targetY, startX, startY, timer }
+  let animShip = null;   // { fromX, fromY, toX, toY, t, onDone }
+  let draggingDial = false;
+
+  // DOM References
+  const chartCanvas = document.getElementById('chartCanvas');
+  const ctx = chartCanvas.getContext('2d');
+  const dialCanvas = document.getElementById('dialCanvas');
+  const dctx = dialCanvas.getContext('2d');
+
+  const levelTitleEl = document.getElementById('levelTitle');
+  const landmarkDotsEl = document.getElementById('landmarkDots');
+  const inkValEl = document.getElementById('inkVal');
+  const inkBarEl = document.getElementById('inkBar');
+  const provValEl = document.getElementById('provVal');
+  const provBarEl = document.getElementById('provBar');
+  const hullValEl = document.getElementById('hullVal');
+  const hullBarEl = document.getElementById('hullBar');
+  const waxValEl = document.getElementById('waxVal');
+  const inkCard = document.getElementById('inkCard');
+  const provCard = document.getElementById('provCard');
+  const hullCard = document.getElementById('hullCard');
+  const windArrowEl = document.getElementById('windArrow');
+  const windTextEl = document.getElementById('windText');
+  const logTextEl = document.getElementById('logText');
+
+  const bearingReadoutEl = document.getElementById('bearingReadout');
+  const bearingSlider = document.getElementById('bearingSlider');
+  const distanceReadoutEl = document.getElementById('distanceReadout');
+  const estInkEl = document.getElementById('estInk');
+  const estProvEl = document.getElementById('estProv');
+  const rodFivesEl = document.getElementById('rodFives');
+  const rodOnesEl = document.getElementById('rodOnes');
+  const objectiveListEl = document.getElementById('objectiveList');
+
+  const plotBtn = document.getElementById('plotBtn');
+  const pingBtn = document.getElementById('pingBtn');
+  const refillBtn = document.getElementById('refillBtn');
+  const soundToggle = document.getElementById('soundToggle');
+  const designToggle = document.getElementById('designToggle');
+  const restartBtn = document.getElementById('restartBtn');
+
+  const modalOverlay = document.getElementById('modalOverlay');
+  const modalSeal = document.getElementById('modalSeal');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalBody = document.getElementById('modalBody');
+  const modalStats = document.getElementById('modalStats');
+  const modalPrimaryBtn = document.getElementById('modalPrimaryBtn');
+  const modalSecondaryBtn = document.getElementById('modalSecondaryBtn');
+
+  const designOverlay = document.getElementById('designOverlay');
+  const closeDesignBtn = document.getElementById('closeDesignBtn');
+
+  // --- Sound Effects (Web Audio API) ---
+  function playTone(freq, duration = 0.08, type = 'sine', vol = 0.08) {
+    if (!soundOn) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch (_) {
+      // Ignore audio errors when blocked
+    }
+  }
+
+  function playSfx(kind) {
+    if (kind === 'tick') playTone(620, 0.035, 'triangle', 0.045);
+    if (kind === 'bead') playTone(380, 0.06, 'sine', 0.06);
+    if (kind === 'plot') {
+      playTone(220, 0.14, 'sawtooth', 0.05);
+      setTimeout(() => playTone(310, 0.16, 'triangle', 0.05), 80);
+    }
+    if (kind === 'stamp') {
+      playTone(523.25, 0.14, 'triangle', 0.09);
+      setTimeout(() => playTone(659.25, 0.18, 'triangle', 0.09), 90);
+      setTimeout(() => playTone(783.99, 0.28, 'sine', 0.08), 180);
+    }
+    if (kind === 'reef') {
+      playTone(110, 0.25, 'sawtooth', 0.11);
+      setTimeout(() => playTone(82, 0.28, 'square', 0.07), 80);
+    }
+    if (kind === 'ping') {
+      playTone(880, 0.35, 'sine', 0.08);
+      setTimeout(() => playTone(1174, 0.28, 'sine', 0.05), 110);
+    }
+    if (kind === 'win') {
+      [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.26, 'triangle', 0.08), i * 110));
+    }
+    if (kind === 'lose') {
+      [260, 220, 175, 130].forEach((f, i) => setTimeout(() => playTone(f, 0.25, 'sawtooth', 0.06), i * 120));
+    }
+  }
+
+  // --- Abacus Setup ---
+  function buildAbacusRods() {
+    [
+      { el: rodFivesEl, unit: 5 },
+      { el: rodOnesEl, unit: 1 }
+    ].forEach(({ el, unit }) => {
+      el.innerHTML = '';
+      for (let i = 1; i <= 4; i++) {
+        const bead = document.createElement('button');
+        bead.type = 'button';
+        bead.className = 'bead';
+        bead.title = `Set ${i * unit} leagues on ${unit}s rod`;
+        bead.addEventListener('click', () => {
+          if (animShip || state.finished) return;
+          if (unit === 5) {
+            beadsFives = (beadsFives === i) ? i - 1 : i;
+          } else {
+            beadsOnes = (beadsOnes === i) ? i - 1 : i;
+          }
+          playSfx('bead');
+          syncAbacusUI();
+        });
+        el.appendChild(bead);
+      }
+    });
+  }
+
+  function getDistanceLeagues() {
+    return beadsFives * 5 + beadsOnes;
+  }
+
+  function getCourseCost(leagues) {
+    if (leagues <= 0) return { ink: 0, prov: 0 };
+    const ink = Math.max(4, Math.round(leagues * 2.5 + 2));
+    const prov = Math.max(3, Math.round(leagues * 2.0 + 2));
+    return { ink, prov };
+  }
+
+  function syncAbacusUI() {
+    Array.from(rodFivesEl.children).forEach((b, idx) => b.classList.toggle('active', idx < beadsFives));
+    Array.from(rodOnesEl.children).forEach((b, idx) => b.classList.toggle('active', idx < beadsOnes));
+
+    const leagues = getDistanceLeagues();
+    distanceReadoutEl.textContent = `${leagues} League${leagues === 1 ? '' : 's'}`;
+    const cost = getCourseCost(leagues);
+    estInkEl.textContent = `${cost.ink} Ink`;
+    estProvEl.textContent = `${cost.prov} Prov`;
+    plotBtn.disabled = !!animShip || state.finished || leagues === 0;
+  }
+
+  // --- Bearing helpers ---
+  function compassLabel(deg) {
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const idx = Math.round(((deg % 360) + 360) % 360 / 45) % 8;
+    return dirs[idx];
+  }
+
+  function bearingToRad(deg) {
+    // 0° North = -PI/2 on canvas
+    return ((deg - 90) * Math.PI) / 180;
+  }
+
+  function setBearing(deg) {
+    bearingDeg = ((Math.round(deg) % 360) + 360) % 360;
+    bearingSlider.value = bearingDeg;
+    const padded = String(bearingDeg).padStart(3, '0');
+    bearingReadoutEl.textContent = `${padded}° ${compassLabel(bearingDeg)}`;
+    drawDial();
+  }
+
+  // --- Level Loading ---
+  function loadLevel(idx) {
+    levelIndex = idx;
+    const def = LEVELS[idx];
+    state = {
+      id: def.id,
+      title: def.title,
+      ink: def.ink,
+      maxInk: def.maxInk,
+      provisions: def.provisions,
+      maxProvisions: def.maxProvisions,
+      hull: def.hull,
+      wax: def.wax,
+      ship: { x: def.start.x, y: def.start.y },
+      wind: { ...def.wind },
+      fogEnabled: def.fogEnabled,
+      landmarks: def.landmarks.map(l => ({ ...l })),
+      reefs: def.reefs.map(r => ({ ...r })),
+      lines: [], // { x1, y1, x2, y2, hitReef }
+      legs: 0,
+      finished: false
+    };
+    animShip = null;
+    pingEffect = null;
+    modalOverlay.classList.add('hidden');
+    syncAbacusUI();
+    updateHUD();
+    setLog(
+      idx === 0
+        ? 'Chart I: Rotate the Azimuth Needle and slide Abacus beads to survey all 3 sunlit landmarks.'
+        : 'Chart II: Watch the E-NE Gust drift & fog rings! Survey all 5 landmarks to finish the Atlas.'
+    );
+  }
+
+  function setLog(msg) {
+    logTextEl.textContent = msg;
+  }
+
+  function updateHUD() {
+    levelTitleEl.textContent = state.title;
+
+    // Progress dots
+    landmarkDotsEl.innerHTML = '';
+    state.landmarks.forEach(lm => {
+      const dot = document.createElement('span');
+      dot.className = 'progress-dot' + (lm.surveyed ? ' done' : '');
+      dot.title = lm.name;
+      landmarkDotsEl.appendChild(dot);
+    });
+
+    // Resources
+    inkValEl.textContent = state.ink;
+    inkBarEl.style.width = `${Math.max(0, (state.ink / state.maxInk) * 100)}%`;
+    inkCard.classList.toggle('low', state.ink <= 20);
+
+    provValEl.textContent = state.provisions;
+    provBarEl.style.width = `${Math.max(0, (state.provisions / state.maxProvisions) * 100)}%`;
+    provCard.classList.toggle('low', state.provisions <= 20);
+
+    hullValEl.textContent = `${state.hull}%`;
+    hullBarEl.style.width = `${Math.max(0, state.hull)}%`;
+    hullCard.classList.toggle('low', state.hull <= 30);
+
+    waxValEl.textContent = state.wax;
+
+    // Wind
+    windTextEl.textContent = state.wind.label;
+    windArrowEl.style.transform = `rotate(${state.wind.angleDeg - 90}deg)`;
+
+    // Buttons
+    const hasWax = state.wax >= 1 && !state.finished && !animShip;
+    pingBtn.disabled = !hasWax;
+    refillBtn.disabled = !hasWax;
+    plotBtn.disabled = !!animShip || state.finished || getDistanceLeagues() === 0;
+
+    // Objective checklist
+    objectiveListEl.innerHTML = '';
+    state.landmarks.forEach(lm => {
+      const li = document.createElement('li');
+      li.className = lm.surveyed ? 'done' : '';
+      li.textContent = `${lm.surveyed ? '●' : '○'} ${lm.name}`;
+      objectiveListEl.appendChild(li);
+    });
+  }
+
+  // --- Geometry helpers ---
+  function computeTargetPoint(startX, startY, deg, leagues, applyWind) {
+    const rad = bearingToRad(deg);
+    const distPx = leagues * LEAGUE_PX;
+    let dx = Math.cos(rad) * distPx;
+    let dy = Math.sin(rad) * distPx;
+    if (applyWind && state.wind.strengthPx > 0) {
+      const wRad = bearingToRad(state.wind.angleDeg);
+      dx += Math.cos(wRad) * state.wind.strengthPx;
+      dy += Math.sin(wRad) * state.wind.strengthPx;
+    }
+    const nx = Math.max(24, Math.min(chartCanvas.width - 24, startX + dx));
+    const ny = Math.max(24, Math.min(chartCanvas.height - 24, startY + dy));
+    return { x: nx, y: ny };
+  }
+
+  function distPointToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  // --- Actions ---
+  function plotCourse() {
+    if (animShip || state.finished) return;
+    const leagues = getDistanceLeagues();
+    if (leagues <= 0) {
+      setLog('Slide at least one bead on the Distance Abacus before plotting.');
+      return;
+    }
+    const cost = getCourseCost(leagues);
+    if (state.ink < cost.ink) {
+      setLog(`Not enough Ink (need ${cost.ink}). Spend a Wax Seal to Resupply!`);
+      playSfx('reef');
+      return;
+    }
+    if (state.provisions < cost.prov) {
+      setLog(`Not enough Provisions (need ${cost.prov}). Spend a Wax Seal to Resupply!`);
+      playSfx('reef');
+      return;
+    }
+
+    const from = { x: state.ship.x, y: state.ship.y };
+    const to = computeTargetPoint(from.x, from.y, bearingDeg, leagues, true);
+
+    state.ink -= cost.ink;
+    state.provisions -= cost.prov;
+    state.legs += 1;
+
+    // Check reef intersection along leg
+    const hitReefs = state.reefs.filter(r =>
+      distPointToSegment(r.x, r.y, from.x, from.y, to.x, to.y) < r.r + 4
+    );
+
+    playSfx('plot');
+    updateHUD();
+
+    animShip = {
+      fromX: from.x,
+      fromY: from.y,
+      toX: to.x,
+      toY: to.y,
+      t: 0,
+      hitReefs
+    };
+  }
+
+  function finishLeg(anim) {
+    state.ship.x = anim.toX;
+    state.ship.y = anim.toY;
+    state.lines.push({
+      x1: anim.fromX,
+      y1: anim.fromY,
+      x2: anim.toX,
+      y2: anim.toY,
+      hitReef: anim.hitReefs.length > 0
+    });
+
+    const notes = [];
+
+    if (anim.hitReefs.length > 0) {
+      const dmg = anim.hitReefs.length * 22;
+      const lostProv = anim.hitReefs.length * 6;
+      state.hull = Math.max(0, state.hull - dmg);
+      state.provisions = Math.max(0, state.provisions - lostProv);
+      notes.push(`Grazed ${anim.hitReefs.map(r => r.label).join(' & ')} (−${dmg}% Hull, −${lostProv} Prov).`);
+      playSfx('reef');
+    }
+
+    // Check landmarks surveyed
+    let newlyFound = 0;
+    state.landmarks.forEach(lm => {
+      if (!lm.surveyed && Math.hypot(lm.x - state.ship.x, lm.y - state.ship.y) <= lm.radius + SURVEY_RADIUS) {
+        lm.surveyed = true;
+        state.wax += 1;
+        newlyFound += 1;
+        notes.push(`Stamped ${lm.name} (+1 Wax Seal)!`);
+      }
+    });
+
+    if (newlyFound > 0) {
+      playSfx('stamp');
+    } else if (anim.hitReefs.length === 0) {
+      notes.push(`Plotted ${getDistanceLeagues()} lg on bearing ${String(bearingDeg).padStart(3, '0')}°.`);
+    }
+
+    setLog(notes.join(' '));
+    animShip = null;
+    updateHUD();
+    checkEndConditions();
+  }
+
+  function pingNearestLandmark() {
+    if (state.wax < 1 || state.finished || animShip) return;
+    const remaining = state.landmarks.filter(l => !l.surveyed);
+    if (remaining.length === 0) return;
+
+    remaining.sort((a, b) =>
+      Math.hypot(a.x - state.ship.x, a.y - state.ship.y) -
+      Math.hypot(b.x - state.ship.x, b.y - state.ship.y)
+    );
+    const target = remaining[0];
+    state.wax -= 1;
+
+    const angleRad = Math.atan2(target.y - state.ship.y, target.x - state.ship.x);
+    const trueDeg = Math.round(((angleRad * 180) / Math.PI + 90 + 360) % 360);
+    const distLg = (Math.hypot(target.x - state.ship.x, target.y - state.ship.y) / LEAGUE_PX).toFixed(1);
+
+    pingEffect = {
+      startX: state.ship.x,
+      startY: state.ship.y,
+      targetX: target.x,
+      targetY: target.y,
+      timer: 1.0
+    };
+
+    playSfx('ping');
+    setLog(`Sounding echo: ${target.name} lies near ${String(trueDeg).padStart(3, '0')}° (~${distLg} leagues away).`);
+    updateHUD();
+  }
+
+  function resupplyShip() {
+    if (state.wax < 1 || state.finished || animShip) return;
+    state.wax -= 1;
+    state.ink = Math.min(state.maxInk, state.ink + 35);
+    state.provisions = Math.min(state.maxProvisions, state.provisions + 25);
+    playSfx('stamp');
+    setLog('Harbor courier delivered +35 Ink and +25 Provisions (1 Wax Seal spent).');
+    updateHUD();
+  }
+
+  function checkEndConditions() {
+    const allDone = state.landmarks.every(l => l.surveyed);
+    if (allDone) {
+      state.finished = true;
+      playSfx('win');
+      const isLastLevel = levelIndex === LEVELS.length - 1;
+      const rank =
+        state.hull >= 80 && state.ink >= 25
+          ? 'Master Cartographer'
+          : state.hull >= 50
+            ? 'Seasoned Navigator'
+            : 'Apprentice Drafter';
+
+      modalSeal.textContent = isLastLevel ? '♛' : '★';
+      modalTitle.textContent = isLastLevel ? 'Grand Atlas Complete!' : 'Chart I Complete!';
+      modalBody.textContent = isLastLevel
+        ? `You charted both seas in full. Royal Rank: ${rank}.`
+        : 'Every landmark on Sunlit Atoll is sealed. Ready for the Tempest Archipelago?';
+      modalStats.innerHTML = `
+        <span>Ink Left: <strong>${state.ink}</strong></span>
+        <span>Hull: <strong>${state.hull}%</strong></span>
+        <span>Legs: <strong>${state.legs}</strong></span>
+      `;
+      modalPrimaryBtn.textContent = isLastLevel ? 'Play Again (Chart I)' : 'Sail to Chart II →';
+      modalSecondaryBtn.textContent = 'Replay This Chart';
+      modalOverlay.classList.remove('hidden');
+      return;
+    }
+
+    // Lose checks
+    let failReason = null;
+    if (state.hull <= 0) failReason = 'Your hull shattered upon the jagged reefs.';
+    else if (state.provisions <= 0 && state.wax === 0) failReason = 'Provisions ran dry with no Wax Seal to resupply.';
+    else if (state.ink < 4 && state.wax === 0) failReason = 'Your inkwell is empty with no Wax Seal to refill.';
+
+    if (failReason) {
+      state.finished = true;
+      playSfx('lose');
+      modalSeal.textContent = '☠';
+      modalTitle.textContent = 'Expedition Lost';
+      modalBody.textContent = failReason;
+      const doneCount = state.landmarks.filter(l => l.surveyed).length;
+      modalStats.innerHTML = `
+        <span>Charted: <strong>${doneCount}/${state.landmarks.length}</strong></span>
+        <span>Hull: <strong>${state.hull}%</strong></span>
+      `;
+      modalPrimaryBtn.textContent = 'Retry Chart';
+      modalSecondaryBtn.textContent = 'Back to Chart I';
+      modalOverlay.classList.remove('hidden');
+    }
+  }
+
+  // --- Rendering: Nautical Chart ---
+  function drawChart(now) {
+    const w = chartCanvas.width;
+    const h = chartCanvas.height;
+
+    // Ocean gradient base
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 60, w * 0.5, h * 0.5, 520);
+    grad.addColorStop(0, '#2a6076');
+    grad.addColorStop(0.65, '#1e4659');
+    grad.addColorStop(1, '#14303e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle rhumb grid lines
+    ctx.strokeStyle = 'rgba(243, 230, 200, 0.11)';
+    ctx.lineWidth = 1;
+    for (let x = 40; x < w; x += 60) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let y = 40; y < h; y += 60) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+
+    // Decorative diagonal compass rays in background
+    ctx.save();
+    ctx.translate(w - 110, 95);
+    ctx.strokeStyle = 'rgba(233, 194, 107, 0.12)';
+    for (let a = 0; a < 16; a++) {
+      const rad = (a * Math.PI) / 8;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(rad) * 180, Math.sin(rad) * 180);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(233, 194, 107, 0.35)';
+    ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(233, 194, 107, 0.45)';
+    ctx.font = 'bold 11px Georgia';
+    ctx.textAlign = 'center';
+    ctx.fillText('N', 0, -34);
+    ctx.restore();
+
+    // Reefs
+    state.reefs.forEach(r => {
+      ctx.save();
+      ctx.translate(r.x, r.y);
+      ctx.fillStyle = 'rgba(130, 100, 68, 0.38)';
+      ctx.beginPath();
+      ctx.arc(0, 0, r.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(233, 194, 107, 0.35)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Tiny jagged rock marks
+      ctx.fillStyle = '#5c4b39';
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.05;
+        const rr = r.r * 0.45;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * rr, Math.sin(a) * rr, 4 + (i % 2) * 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(243, 230, 200, 0.72)';
+      ctx.font = 'italic 11px Georgia';
+      ctx.textAlign = 'center';
+      ctx.fillText(r.label, 0, r.r + 13);
+      ctx.restore();
+    });
+
+    // Plotted ink lines
+    state.lines.forEach(line => {
+      ctx.save();
+      ctx.strokeStyle = line.hitReef ? '#d96666' : '#f3e6c8';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(line.x1, line.y1);
+      ctx.lineTo(line.x2, line.y2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#f3e6c8';
+      ctx.beginPath();
+      ctx.arc(line.x1, line.y1, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Live Course Preview (from ship using current azimuth + abacus)
+    if (!state.finished && !animShip && getDistanceLeagues() > 0) {
+      const leagues = getDistanceLeagues();
+      const rawEnd = computeTargetPoint(state.ship.x, state.ship.y, bearingDeg, leagues, false);
+      const driftedEnd = computeTargetPoint(state.ship.x, state.ship.y, bearingDeg, leagues, true);
+
+      // Intended bearing preview
+      ctx.save();
+      ctx.setLineDash([7, 6]);
+      ctx.strokeStyle = 'rgba(233, 194, 107, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(state.ship.x, state.ship.y);
+      ctx.lineTo(rawEnd.x, rawEnd.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Wind drift indicator on Level 2
+      if (state.wind.strengthPx > 0) {
+        ctx.strokeStyle = 'rgba(135, 222, 255, 0.8)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(rawEnd.x, rawEnd.y);
+        ctx.lineTo(driftedEnd.x, driftedEnd.y);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(135, 222, 255, 0.9)';
+        ctx.beginPath();
+        ctx.arc(driftedEnd.x, driftedEnd.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#e9c26b';
+        ctx.beginPath();
+        ctx.arc(rawEnd.x, rawEnd.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Landmarks
+    const pulse = (Math.sin(now * 0.004) + 1) * 0.5;
+    state.landmarks.forEach(lm => {
+      ctx.save();
+      ctx.translate(lm.x, lm.y);
+
+      // Survey zone ring
+      ctx.strokeStyle = lm.surveyed
+        ? 'rgba(197, 58, 60, 0.55)'
+        : `rgba(233, 194, 107, ${0.35 + pulse * 0.35})`;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, lm.radius + SURVEY_RADIUS * 0.65, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Island parchment shape
+      ctx.fillStyle = lm.surveyed ? '#d8c08c' : '#cbb079';
+      ctx.beginPath();
+      ctx.arc(0, 0, lm.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#6f5120';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Wax stamp if surveyed
+      if (lm.surveyed) {
+        ctx.fillStyle = '#a8292b';
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff0d4';
+        ctx.font = 'bold 12px Georgia';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('✓', 0, 1);
+      } else {
+        ctx.fillStyle = '#4a3210';
+        ctx.font = 'bold 13px Georgia';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('✦', 0, 1);
+      }
+
+      ctx.fillStyle = '#f3e6c8';
+      ctx.font = 'bold 12px Georgia';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(lm.name, 0, lm.radius + 7);
+      ctx.restore();
+    });
+
+    // Optional Level 2 Fog overlay (soft rings around uncharted areas)
+    if (state.fogEnabled) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(13, 30, 39, 0.36)';
+      ctx.beginPath();
+      ctx.rect(0, 0, w, h);
+
+      // Cut out vision around ship
+      ctx.moveTo(state.ship.x + 150, state.ship.y);
+      ctx.arc(state.ship.x, state.ship.y, 150, 0, Math.PI * 2, true);
+
+      // Cut out vision around surveyed landmarks
+      state.landmarks.forEach(lm => {
+        if (lm.surveyed) {
+          ctx.moveTo(lm.x + 120, lm.y);
+          ctx.arc(lm.x, lm.y, 120, 0, Math.PI * 2, true);
+        }
+      });
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Sounding Ping Bearing Effect
+    if (pingEffect && pingEffect.timer > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, pingEffect.timer);
+      ctx.strokeStyle = '#7ff0d6';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(pingEffect.startX, pingEffect.startY);
+      ctx.lineTo(pingEffect.targetX, pingEffect.targetY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const ringR = 16 + (1 - pingEffect.timer) * 65;
+      ctx.beginPath();
+      ctx.arc(pingEffect.targetX, pingEffect.targetY, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      pingEffect.timer -= 0.008;
+    }
+
+    // Ship marker (interpolated if sailing)
+    const sx = animShip
+      ? animShip.fromX + (animShip.toX - animShip.fromX) * animShip.t
+      : state.ship.x;
+    const sy = animShip
+      ? animShip.fromY + (animShip.toY - animShip.fromY) * animShip.t
+      : state.ship.y;
+
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(bearingToRad(bearingDeg) + Math.PI / 2);
+    ctx.fillStyle = '#fff5dc';
+    ctx.strokeStyle = '#6c1f1f';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.lineTo(9, 10);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(-9, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Active sailing trail
+    if (animShip) {
+      ctx.save();
+      ctx.strokeStyle = '#f3e6c8';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(animShip.fromX, animShip.fromY);
+      ctx.lineTo(sx, sy);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // --- Rendering: Brass Azimuth Dial ---
+  function drawDial() {
+    const cx = dialCanvas.width / 2;
+    const cy = dialCanvas.height / 2;
+    const r = 88;
+    dctx.clearRect(0, 0, dialCanvas.width, dialCanvas.height);
+
+    // Outer brass bezel
+    const rim = dctx.createRadialGradient(cx - 18, cy - 18, 12, cx, cy, r + 14);
+    rim.addColorStop(0, '#f3d489');
+    rim.addColorStop(0.7, '#9c7129');
+    rim.addColorStop(1, '#4f350d');
+    dctx.fillStyle = rim;
+    dctx.beginPath();
+    dctx.arc(cx, cy, r + 12, 0, Math.PI * 2);
+    dctx.fill();
+
+    // Parchment face
+    dctx.fillStyle = '#f4e8ca';
+    dctx.beginPath();
+    dctx.arc(cx, cy, r, 0, Math.PI * 2);
+    dctx.fill();
+    dctx.strokeStyle = '#75531a';
+    dctx.lineWidth = 2;
+    dctx.stroke();
+
+    // Ticks
+    for (let d = 0; d < 360; d += 15) {
+      const rad = bearingToRad(d);
+      const isMajor = d % 90 === 0;
+      const inner = isMajor ? r - 15 : d % 45 === 0 ? r - 11 : r - 7;
+      dctx.strokeStyle = isMajor ? '#2b2012' : '#7a633b';
+      dctx.lineWidth = isMajor ? 2.2 : 1.2;
+      dctx.beginPath();
+      dctx.moveTo(cx + Math.cos(rad) * inner, cy + Math.sin(rad) * inner);
+      dctx.lineTo(cx + Math.cos(rad) * (r - 2), cy + Math.sin(rad) * (r - 2));
+      dctx.stroke();
+    }
+
+    // Cardinal letters
+    dctx.fillStyle = '#251a0f';
+    dctx.font = 'bold 14px Georgia';
+    dctx.textAlign = 'center';
+    dctx.textBaseline = 'middle';
+    dctx.fillText('N', cx, cy - r + 24);
+    dctx.fillText('E', cx + r - 24, cy);
+    dctx.fillText('S', cx, cy + r - 24);
+    dctx.fillText('W', cx - r + 24, cy);
+
+    // Azimuth needle
+    const nRad = bearingToRad(bearingDeg);
+    dctx.save();
+    dctx.translate(cx, cy);
+    dctx.rotate(nRad + Math.PI / 2);
+
+    // North (red) blade
+    dctx.fillStyle = '#a8292b';
+    dctx.beginPath();
+    dctx.moveTo(0, -r + 14);
+    dctx.lineTo(7, 0);
+    dctx.lineTo(-7, 0);
+    dctx.closePath();
+    dctx.fill();
+
+    // South (dark slate) blade
+    dctx.fillStyle = '#2c353d';
+    dctx.beginPath();
+    dctx.moveTo(0, r - 26);
+    dctx.lineTo(6, 0);
+    dctx.lineTo(-6, 0);
+    dctx.closePath();
+    dctx.fill();
+
+    // Center brass pin
+    dctx.fillStyle = '#e9c26b';
+    dctx.strokeStyle = '#4e350d';
+    dctx.lineWidth = 1.5;
+    dctx.beginPath();
+    dctx.arc(0, 0, 7, 0, Math.PI * 2);
+    dctx.fill();
+    dctx.stroke();
+    dctx.restore();
+  }
+
+  // --- Dial Pointer Drag ---
+  function updateBearingFromPointer(evt) {
+    const rect = dialCanvas.getBoundingClientRect();
+    const x = evt.clientX - rect.left - rect.width / 2;
+    const y = evt.clientY - rect.top - rect.height / 2;
+    const deg = (Math.atan2(y, x) * 180) / Math.PI + 90;
+    setBearing(deg);
+  }
+
+  dialCanvas.addEventListener('pointerdown', e => {
+    draggingDial = true;
+    dialCanvas.setPointerCapture(e.pointerId);
+    updateBearingFromPointer(e);
+    playSfx('tick');
+  });
+  dialCanvas.addEventListener('pointermove', e => {
+    if (!draggingDial) return;
+    updateBearingFromPointer(e);
+  });
+  dialCanvas.addEventListener('pointerup', () => {
+    draggingDial = false;
+  });
+
+  // Also allow clicking directly on chart canvas to aim the Azimuth Needle!
+  chartCanvas.addEventListener('click', e => {
+    if (animShip || state.finished) return;
+    const rect = chartCanvas.getBoundingClientRect();
+    const scaleX = chartCanvas.width / rect.width;
+    const scaleY = chartCanvas.height / rect.height;
+    const mx = (e.clientX - rect.left) * scaleX;
+    const my = (e.clientY - rect.top) * scaleY;
+    const deg = (Math.atan2(my - state.ship.y, mx - state.ship.x) * 180) / Math.PI + 90;
+    setBearing(deg);
+    playSfx('tick');
+  });
+
+  // Controls
+  bearingSlider.addEventListener('input', () => setBearing(Number(bearingSlider.value)));
+  document.getElementById('degMinus5').addEventListener('click', () => { setBearing(bearingDeg - 5); playSfx('tick'); });
+  document.getElementById('degPlus5').addEventListener('click', () => { setBearing(bearingDeg + 5); playSfx('tick'); });
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') { setBearing(bearingDeg - 3); }
+    else if (e.key === 'ArrowRight') { setBearing(bearingDeg + 3); }
+    else if (e.key === 'Enter' && !modalOverlay.classList.contains('hidden')) {
+      modalPrimaryBtn.click();
+    }
+  });
+
+  plotBtn.addEventListener('click', plotCourse);
+  pingBtn.addEventListener('click', pingNearestLandmark);
+  refillBtn.addEventListener('click', resupplyShip);
+
+  soundToggle.addEventListener('click', () => {
+    soundOn = !soundOn;
+    soundToggle.textContent = soundOn ? '🔊' : '🔇';
+  });
+  designToggle.addEventListener('click', () => designOverlay.classList.remove('hidden'));
+  closeDesignBtn.addEventListener('click', () => designOverlay.classList.add('hidden'));
+  restartBtn.addEventListener('click', () => loadLevel(levelIndex));
+
+  modalPrimaryBtn.addEventListener('click', () => {
+    const won = state.landmarks.every(l => l.surveyed);
+    if (won) {
+      loadLevel(levelIndex === LEVELS.length - 1 ? 0 : levelIndex + 1);
+    } else {
+      loadLevel(levelIndex);
+    }
+  });
+
+  modalSecondaryBtn.addEventListener('click', () => {
+    const won = state.landmarks.every(l => l.surveyed);
+    loadLevel(won ? levelIndex : 0);
+  });
+
+  // Animation loop
+  function frame(now) {
+    if (animShip) {
+      animShip.t += 0.032;
+      if (animShip.t >= 1) {
+        animShip.t = 1;
+        finishLeg(animShip);
+      }
+    }
+    drawChart(now);
+    requestAnimationFrame(frame);
+  }
+
+  // Boot
+  buildAbacusRods();
+  setBearing(45);
+  loadLevel(0);
+  drawDial();
+  requestAnimationFrame(frame);
+})();
