@@ -628,21 +628,251 @@
     if (failReason) triggerDefeat(failReason);
   }
 
+  // Phase 4: Nautical Environment Color Palettes (per chart mood)
+  const CHART_PALETTES = {
+    1: {
+      oceanInner: '#2f6d82',
+      oceanMid: '#214d61',
+      oceanOuter: '#14313f',
+      grid: 'rgba(243, 230, 200, 0.11)',
+      route: 'rgba(233, 194, 107, 0.24)',
+      rosePrimary: 'rgba(233, 194, 107, 0.5)',
+      roseSecondary: 'rgba(243, 230, 200, 0.22)',
+      borderLight: '#e6d2a4',
+      borderDark: '#2b2015',
+      wave: 'rgba(243, 230, 200, 0.08)',
+      vignette: 'rgba(10, 22, 28, 0.34)',
+      squall: false
+    },
+    2: {
+      oceanInner: '#254a5c',
+      oceanMid: '#193342',
+      oceanOuter: '#0e1f2a',
+      grid: 'rgba(210, 224, 230, 0.09)',
+      route: 'rgba(160, 210, 225, 0.2)',
+      rosePrimary: 'rgba(220, 185, 110, 0.42)',
+      roseSecondary: 'rgba(180, 210, 220, 0.18)',
+      borderLight: '#cbb78e',
+      borderDark: '#1b1d21',
+      wave: 'rgba(190, 220, 235, 0.07)',
+      vignette: 'rgba(5, 11, 16, 0.48)',
+      squall: true
+    }
+  };
+
+  // --- Phase 4: Environment Rendering Helpers ---
+  function drawOrnateCompassRose(cx, cy, radius, palette) {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Radiating rhumb rays
+    ctx.strokeStyle = palette.roseSecondary;
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * 240, Math.sin(a) * 240);
+      ctx.stroke();
+    }
+
+    // Concentric rings
+    ctx.strokeStyle = palette.rosePrimary;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.arc(0, 0, radius * 0.78, 0, Math.PI * 2); ctx.stroke();
+
+    // 8-point compass star petals
+    for (let i = 0; i < 8; i++) {
+      const isCard = i % 2 === 0;
+      const len = isCard ? radius * 0.95 : radius * 0.62;
+      const wid = isCard ? 7 : 5;
+      ctx.save();
+      ctx.rotate((i * Math.PI) / 4);
+      // Light half
+      ctx.fillStyle = palette.rosePrimary;
+      ctx.beginPath();
+      ctx.moveTo(0, -len);
+      ctx.lineTo(wid, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+      // Shadow half
+      ctx.fillStyle = palette.roseSecondary;
+      ctx.beginPath();
+      ctx.moveTo(0, -len);
+      ctx.lineTo(-wid, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Cardinal letters
+    ctx.fillStyle = palette.rosePrimary;
+    ctx.font = 'bold 11px Georgia';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', 0, -radius - 10);
+    ctx.fillText('E', radius + 11, 0);
+    ctx.fillText('S', 0, radius + 11);
+    ctx.fillText('W', -radius - 11, 0);
+    ctx.restore();
+  }
+
+  function drawOceanRoutes(palette) {
+    ctx.save();
+    ctx.strokeStyle = palette.route;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([8, 9]);
+
+    // Decorative antique sea-lane curves framing the chart
+    ctx.beginPath();
+    ctx.moveTo(45, 420);
+    ctx.bezierCurveTo(180, 310, 310, 140, 560, 110);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(140, 85);
+    ctx.bezierCurveTo(320, 175, 490, 340, 705, 360);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  function drawOceanWaves(w, h, now, palette) {
+    ctx.save();
+    ctx.strokeStyle = palette.wave;
+    ctx.lineWidth = 1.4;
+    const drift = (now * 0.012) % 90;
+    for (let row = 0; row < 7; row++) {
+      const y = 55 + row * 68;
+      for (let col = -1; col < 10; col++) {
+        const x = col * 90 + drift + (row % 2) * 40;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + 12, y - 5, x + 24, y);
+        ctx.quadraticCurveTo(x + 36, y + 5, x + 48, y);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawChartBorderAndMarkings(w, h, palette) {
+    const b = 10; // degree border thickness
+    const segX = 48;
+    const segY = 42;
+
+    ctx.save();
+    // Alternating degree ticks along top & bottom
+    for (let x = b, i = 0; x < w - b; x += segX, i++) {
+      const segW = Math.min(segX, w - b - x);
+      ctx.fillStyle = i % 2 === 0 ? palette.borderDark : palette.borderLight;
+      ctx.fillRect(x, 0, segW, b);
+      ctx.fillStyle = i % 2 === 1 ? palette.borderDark : palette.borderLight;
+      ctx.fillRect(x, h - b, segW, b);
+    }
+
+    // Alternating degree ticks along left & right
+    for (let y = b, i = 0; y < h - b; y += segY, i++) {
+      const segH = Math.min(segY, h - b - y);
+      ctx.fillStyle = i % 2 === 0 ? palette.borderDark : palette.borderLight;
+      ctx.fillRect(0, y, b, segH);
+      ctx.fillStyle = i % 2 === 1 ? palette.borderDark : palette.borderLight;
+      ctx.fillRect(w - b, y, b, segH);
+    }
+
+    // Inner hairline frame
+    ctx.strokeStyle = 'rgba(233, 194, 107, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(b, b, w - b * 2, h - b * 2);
+
+    // Subtle longitude / latitude labels
+    ctx.fillStyle = 'rgba(243, 230, 200, 0.55)';
+    ctx.font = 'bold 9px Georgia';
+    ctx.textAlign = 'center';
+    ['60°W', '50°W', '40°W', '30°W'].forEach((lbl, idx) => {
+      ctx.fillText(lbl, 150 + idx * 155, 22);
+    });
+    ctx.textAlign = 'left';
+    ['25°N', '20°N', '15°N'].forEach((lbl, idx) => {
+      ctx.fillText(lbl, 16, 120 + idx * 130);
+    });
+
+    // League Scale Bar (bottom-left)
+    const sx = 24;
+    const sy = h - 30;
+    const fiveLgPx = LEAGUE_PX * 5;
+    ctx.fillStyle = 'rgba(18, 35, 45, 0.65)';
+    ctx.fillRect(sx - 8, sy - 16, fiveLgPx + 18, 28);
+    ctx.strokeStyle = 'rgba(233, 194, 107, 0.65)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sx - 8, sy - 16, fiveLgPx + 18, 28);
+
+    ctx.fillStyle = '#e6d2a4';
+    ctx.fillRect(sx, sy, fiveLgPx / 2, 5);
+    ctx.fillStyle = '#2b2015';
+    ctx.fillRect(sx + fiveLgPx / 2, sy, fiveLgPx / 2, 5);
+    ctx.strokeStyle = '#e6d2a4';
+    ctx.strokeRect(sx, sy, fiveLgPx, 5);
+
+    ctx.fillStyle = '#f3e6c8';
+    ctx.font = 'bold 9px Georgia';
+    ctx.textAlign = 'center';
+    ctx.fillText('0', sx, sy - 5);
+    ctx.fillText('2.5', sx + fiveLgPx / 2, sy - 5);
+    ctx.fillText('5 LEAGUES', sx + fiveLgPx - 14, sy - 5);
+    ctx.restore();
+  }
+
+  function drawAtmosphere(w, h, now, palette) {
+    // Tempest squall streaks on Chart II
+    if (palette.squall) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(200, 230, 245, 0.09)';
+      ctx.lineWidth = 1;
+      const t = now * 0.09;
+      for (let i = 0; i < 26; i++) {
+        const x = ((i * 97 + t) % (w + 100)) - 50;
+        const y = ((i * 61 + t * 0.45) % (h + 80)) - 40;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 22, y + 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Soft antique vignette
+    const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.3, w * 0.5, h * 0.5, w * 0.65);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, palette.vignette);
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+  }
+
   // --- Rendering: Nautical Chart ---
   function drawChart(now) {
     const w = CHART_WIDTH;
     const h = CHART_HEIGHT;
+    const palette = CHART_PALETTES[state.id] || CHART_PALETTES[1];
 
     // Ocean gradient base
     const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 60, w * 0.5, h * 0.5, 520);
-    grad.addColorStop(0, '#2a6076');
-    grad.addColorStop(0.65, '#1e4659');
-    grad.addColorStop(1, '#14303e');
+    grad.addColorStop(0, palette.oceanInner);
+    grad.addColorStop(0.65, palette.oceanMid);
+    grad.addColorStop(1, palette.oceanOuter);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
+    // Subtle drifting ocean swells
+    drawOceanWaves(w, h, now, palette);
+
     // Subtle rhumb grid lines
-    ctx.strokeStyle = 'rgba(243, 230, 200, 0.11)';
+    ctx.strokeStyle = palette.grid;
     ctx.lineWidth = 1;
     for (let x = 40; x < w; x += 60) {
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
@@ -651,29 +881,19 @@
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
     }
 
-    // Decorative diagonal compass rays in background
-    ctx.save();
-    ctx.translate(w - 110, 95);
-    ctx.strokeStyle = 'rgba(233, 194, 107, 0.12)';
-    for (let a = 0; a < 16; a++) {
-      const rad = (a * Math.PI) / 8;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(rad) * 180, Math.sin(rad) * 180);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(233, 194, 107, 0.35)';
-    ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = 'rgba(233, 194, 107, 0.45)';
-    ctx.font = 'bold 11px Georgia';
-    ctx.textAlign = 'center';
-    ctx.fillText('N', 0, -34);
-    ctx.restore();
+    // Decorative sea-lane arcs
+    drawOceanRoutes(palette);
 
-    // Reefs
+    // Ornate compass rose (top-right)
+    drawOrnateCompassRose(w - 102, 92, 34, palette);
+
+    // Reefs with bathymetry depth contours
     state.reefs.forEach(r => {
       ctx.save();
       ctx.translate(r.x, r.y);
+      ctx.strokeStyle = 'rgba(200, 225, 230, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(0, 0, r.r + 12, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = 'rgba(130, 100, 68, 0.38)';
       ctx.beginPath();
       ctx.arc(0, 0, r.r, 0, Math.PI * 2);
@@ -885,6 +1105,10 @@
       ctx.stroke();
       ctx.restore();
     }
+
+    // Atmospheric vignette, squall streaks (Chart II), and chart degree border
+    drawAtmosphere(w, h, now, palette);
+    drawChartBorderAndMarkings(w, h, palette);
   }
 
   // --- Rendering: Brass Azimuth Dial ---
