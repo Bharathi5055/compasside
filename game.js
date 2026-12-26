@@ -70,11 +70,11 @@
       wind: { angleDeg: 20, strengthPx: 26, label: 'E-NE Gust (1.1 lg)' },
       fogEnabled: true,
       landmarks: [
-        { id: 'lm1', name: 'Amber Cay', x: 265, y: 125, radius: 17, surveyed: false },
-        { id: 'lm2', name: 'Basalt Spire', x: 470, y: 112, radius: 17, surveyed: false },
-        { id: 'lm3', name: 'Twin Bell Buoy', x: 652, y: 225, radius: 18, surveyed: false },
-        { id: 'lm4', name: 'Whispering Shoal', x: 530, y: 392, radius: 18, surveyed: false },
-        { id: 'lm5', name: 'Crown Atoll', x: 295, y: 396, radius: 19, surveyed: false }
+        { id: 'lm1', name: 'Amber Cay', x: 265, y: 125, radius: 17, lane: 'A', surveyed: false },
+        { id: 'lm2', name: 'Basalt Spire', x: 470, y: 112, radius: 17, lane: 'A', surveyed: false },
+        { id: 'lm3', name: 'Twin Bell Buoy', x: 652, y: 225, radius: 18, lane: 'B', surveyed: false },
+        { id: 'lm4', name: 'Whispering Shoal', x: 530, y: 392, radius: 18, lane: 'B', surveyed: false },
+        { id: 'lm5', name: 'Crown Atoll', x: 295, y: 396, radius: 19, lane: 'A', surveyed: false }
       ],
       reefs: [
         { x: 345, y: 235, r: 36, label: 'Jagged Reef' },
@@ -795,6 +795,8 @@
       stormShiftTimer: 0,
       laneCycleTimer: 0,
       blockedLane: null, // { x1, y1, x2, y2, remainingSec, label }
+      laneInk: { A: 0, B: 0 }, // Phase 15: independent lane ink allocation
+      laneLegs: { A: 0, B: 0 },
       storms: (def.storms || []).map(s => ({ ...s })),
       pressure: def.guided ? 10 : 18, // slightly higher opening pressure on Level 2
       pressureRate: def.pressureRate || 1.5,
@@ -894,21 +896,28 @@
     refillBtn.disabled = !hasWax;
     plotBtn.disabled = !isPlaying || !!animShip || getDistanceLeagues() === 0;
 
-    // Phase 13: Split-Lane Abacus Mode & Dual Simultaneous Target Note
+    // Phase 13 & 15: Split-Lane Abacus Mode & Independent Dual-Target Tracking
     if (abacusFrameEl) {
       abacusFrameEl.classList.toggle('split-lane', !!state.splitLane);
     }
     if (dualTargetNoteEl) {
-      const rem = state.landmarks
-        .filter(l => !l.surveyed)
-        .sort(
-          (a, b) =>
-            Math.hypot(a.x - state.ship.x, a.y - state.ship.y) -
-            Math.hypot(b.x - state.ship.x, b.y - state.ship.y)
-        );
-      if (state.splitLane && rem.length >= 2) {
+      if (state.splitLane) {
+        const lanes = getDualLaneStatus();
         dualTargetNoteEl.classList.remove('hidden');
-        dualTargetNoteEl.innerHTML = `<strong>Dual Targets:</strong> A) ${rem[0].name} · B) ${rem[1].name}`;
+        const totalAlloc = state.laneInk.A + state.laneInk.B;
+        const shareA = totalAlloc > 0 ? Math.round((state.laneInk.A / totalAlloc) * 100) : 50;
+        const shareB = totalAlloc > 0 ? 100 - shareA : 50;
+        dualTargetNoteEl.innerHTML = `
+          <div class="dual-lane-row ${lanes.laneADone ? 'lane-done' : ''}">
+            <span>Lane A (Port): ${lanes.laneADoneCount}/${lanes.laneATotal}</span>
+            <span>${lanes.laneADone ? '✓ SEALED' : `${state.laneInk.A} Ink`}</span>
+          </div>
+          <div class="dual-lane-row ${lanes.laneBDone ? 'lane-done' : ''}">
+            <span>Lane B (Stbd): ${lanes.laneBDoneCount}/${lanes.laneBTotal}</span>
+            <span>${lanes.laneBDone ? '✓ SEALED' : `${state.laneInk.B} Ink`}</span>
+          </div>
+          <div class="dual-lane-balance">Allocation Split: ${shareA}% Port / ${shareB}% Stbd</div>
+        `;
       } else {
         dualTargetNoteEl.classList.add('hidden');
       }
@@ -981,6 +990,11 @@
     state.ink -= cost.ink;
     state.provisions -= cost.prov;
     state.legs += 1;
+
+    // Phase 15: Track independent lane resource allocation (Lane A = West/Port, Lane B = East/Stbd)
+    const activeLane = to.x < CHART_WIDTH * 0.52 ? 'A' : 'B';
+    state.laneInk[activeLane] += cost.ink;
+    state.laneLegs[activeLane] += 1;
 
     // Check reef intersection along leg
     const hitReefs = state.reefs.filter(r =>
@@ -1141,10 +1155,34 @@
     modalOverlay.classList.remove('hidden');
   }
 
-  // --- Phase 10: Ledger Column Validation & Lock-State Detection ---
+  // --- Phase 10 & 15: Ledger Column Validation & Dual-Lane Completion Gate ---
+  function getDualLaneStatus() {
+    const laneA = state.landmarks.filter(l => l.lane === 'A');
+    const laneB = state.landmarks.filter(l => l.lane === 'B');
+    const laneADoneCount = laneA.filter(l => l.surveyed).length;
+    const laneBDoneCount = laneB.filter(l => l.surveyed).length;
+    return {
+      laneATotal: laneA.length,
+      laneBTotal: laneB.length,
+      laneADoneCount,
+      laneBDoneCount,
+      laneADone: laneA.length === 0 || laneADoneCount === laneA.length,
+      laneBDone: laneB.length === 0 || laneBDoneCount === laneB.length
+    };
+  }
+
   function validateLedgerColumns() {
     const total = state.landmarks.length;
     const validCount = state.landmarks.filter(l => l.surveyed).length;
+    if (state.splitLane) {
+      const lanes = getDualLaneStatus();
+      // Prevent completion until BOTH Lane A and Lane B target conditions are satisfied
+      return {
+        total,
+        validCount,
+        allValid: validCount === total && lanes.laneADone && lanes.laneBDone
+      };
+    }
     return {
       total,
       validCount,
