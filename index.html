@@ -82,6 +82,16 @@
             </div>
           </div>
 
+          <!-- Phase 9: Central Barometric Pressure Gauge -->
+          <div class="pressure-gauge-box" id="pressureBox" title="Barometric pressure rises over time & on reef hits; stamp landmarks or resupply to vent pressure!">
+            <canvas id="pressureCanvas" width="110" height="64"></canvas>
+            <div class="pressure-meta">
+              <span class="pressure-label">PRESSURE</span>
+              <strong id="pressureVal">18%</strong>
+              <span id="pressureZone" class="pressure-zone safe">SAFE</span>
+            </div>
+          </div>
+
           <div class="wind-indicator" id="windIndicator" title="Level 2 crosswind pushes your plotted endpoint">
             <span class="wind-label">WIND</span>
             <span id="windArrow" class="wind-arrow">→</span>

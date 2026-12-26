@@ -5,6 +5,8 @@
   const CHART_WIDTH = 760;
   const CHART_HEIGHT = 500;
   const DIAL_SIZE = 210;
+  const PRESSURE_W = 110;
+  const PRESSURE_H = 64;
   let canvasDpr = 1;
 
   // Main Loop Timing State
@@ -36,6 +38,7 @@
       hull: 100,
       wax: 2,
       timeLimitSec: 180,
+      pressureRate: 1.5, // safe->redline pressure/sec
       start: { x: 110, y: 400 },
       wind: { angleDeg: 0, strengthPx: 0, label: 'Calm (0°)' },
       fogEnabled: false,
@@ -59,6 +62,7 @@
       hull: 100,
       wax: 2,
       timeLimitSec: 210,
+      pressureRate: 2.3, // stormier pressure rise on Chart II
       start: { x: 95, y: 255 },
       wind: { angleDeg: 20, strengthPx: 26, label: 'E-NE Gust (1.1 lg)' },
       fogEnabled: true,
@@ -100,6 +104,12 @@
   const ctx = chartCanvas.getContext('2d');
   const dialCanvas = document.getElementById('dialCanvas');
   const dctx = dialCanvas.getContext('2d');
+  const pressureCanvas = document.getElementById('pressureCanvas');
+  const pctx = pressureCanvas.getContext('2d');
+  const pressureBoxEl = document.getElementById('pressureBox');
+  const pressureValEl = document.getElementById('pressureVal');
+  const pressureZoneEl = document.getElementById('pressureZone');
+  let warnedCritical = false;
 
   // --- Phase 2: Canvas Initialization & HiDPI Scaling ---
   function configureCanvasScale(canvas, context, logicalW, logicalH) {
@@ -113,7 +123,9 @@
   function initCanvasSystem() {
     canvasDpr = configureCanvasScale(chartCanvas, ctx, CHART_WIDTH, CHART_HEIGHT);
     configureCanvasScale(dialCanvas, dctx, DIAL_SIZE, DIAL_SIZE);
+    configureCanvasScale(pressureCanvas, pctx, PRESSURE_W, PRESSURE_H);
     drawDial();
+    drawPressureGauge(performance.now());
   }
 
   const levelTitleEl = document.getElementById('levelTitle');
@@ -739,6 +751,8 @@
       timeLimitSec: def.timeLimitSec,
       timerRemaining: def.timeLimitSec,
       elapsedTime: 0,
+      pressure: 15, // starts safely in green zone
+      pressureRate: def.pressureRate || 1.5,
       ship: { x: def.start.x, y: def.start.y },
       wind: { ...def.wind },
       fogEnabled: def.fogEnabled,
@@ -750,6 +764,7 @@
     };
     animShip = null;
     pingEffect = null;
+    warnedCritical = false;
     syncAbacusUI();
     setGameMode(nextMode);
     setLog(
@@ -907,7 +922,8 @@
       const lostProv = anim.hitReefs.length * 6;
       state.hull = Math.max(0, state.hull - dmg);
       state.provisions = Math.max(0, state.provisions - lostProv);
-      notes.push(`Grazed ${anim.hitReefs.map(r => r.label).join(' & ')} (−${dmg}% Hull, −${lostProv} Prov).`);
+      state.pressure = Math.min(100, state.pressure + anim.hitReefs.length * 18);
+      notes.push(`Grazed ${anim.hitReefs.map(r => r.label).join(' & ')} (−${dmg}% Hull, +${anim.hitReefs.length * 18}% Pressure).`);
       playSfx('reef');
     }
 
@@ -917,8 +933,9 @@
       if (!lm.surveyed && Math.hypot(lm.x - state.ship.x, lm.y - state.ship.y) <= lm.radius + SURVEY_RADIUS) {
         lm.surveyed = true;
         state.wax += 1;
+        state.pressure = Math.max(0, state.pressure - 28);
         newlyFound += 1;
-        notes.push(`Stamped ${lm.name} (+1 Wax Seal)!`);
+        notes.push(`Stamped ${lm.name} (+1 Wax Seal, −28% Pressure)!`);
       }
     });
 
@@ -968,8 +985,10 @@
     state.wax -= 1;
     state.ink = Math.min(state.maxInk, state.ink + 35);
     state.provisions = Math.min(state.maxProvisions, state.provisions + 25);
+    state.pressure = Math.max(0, state.pressure - 18);
+    warnedCritical = false;
     playSfx('stamp');
-    setLog('Harbor courier delivered +35 Ink and +25 Provisions (1 Wax Seal spent).');
+    setLog('Resupplied +35 Ink, +25 Provisions, and vented −18% Pressure (1 Wax Seal).');
     updateHUD();
   }
 
@@ -1022,6 +1041,7 @@
     // Lose checks
     let failReason = null;
     if (state.hull <= 0) failReason = 'Your hull shattered upon the jagged reefs.';
+    else if (state.pressure >= 100) failReason = 'Barometric pressure exceeded the redline! Storm surge overwhelmed the vessel.';
     else if (state.timerRemaining <= 0) failReason = 'The expedition hourglass ran out before charting completed.';
     else if (state.provisions <= 0 && state.wax === 0) failReason = 'Provisions ran dry with no Wax Seal to resupply.';
     else if (state.ink < 4 && state.wax === 0) failReason = 'Your inkwell is empty with no Wax Seal to refill.';
@@ -1757,16 +1777,109 @@
     loadLevel(won ? levelIndex : 0);
   });
 
+  // --- Phase 9: Central Barometric Pressure Gauge Rendering ---
+  function drawPressureGauge(now) {
+    if (!pctx || !state) return;
+    const w = PRESSURE_W;
+    const h = PRESSURE_H;
+    const cx = w / 2;
+    const cy = h - 8;
+    const r = 44;
+
+    pctx.clearRect(0, 0, w, h);
+
+    // Subtle dark-brass gauge face
+    pctx.fillStyle = '#1d140c';
+    pctx.beginPath();
+    pctx.arc(cx, cy, r + 5, Math.PI, 0, false);
+    pctx.closePath();
+    pctx.fill();
+
+    // Arc zones: Safe (0-60%), Warning (60-85%), Critical/Redline (85-100%)
+    const zones = [
+      { start: 0, end: 0.6, color: '#40916c' },
+      { start: 0.6, end: 0.85, color: '#e9b949' },
+      { start: 0.85, end: 1.0, color: '#ef474a' }
+    ];
+    pctx.lineWidth = 8;
+    pctx.lineCap = 'butt';
+    zones.forEach(z => {
+      pctx.strokeStyle = z.color;
+      pctx.beginPath();
+      pctx.arc(cx, cy, r - 4, Math.PI + z.start * Math.PI, Math.PI + z.end * Math.PI, false);
+      pctx.stroke();
+    });
+
+    // Tick marks
+    pctx.strokeStyle = 'rgba(243, 230, 200, 0.65)';
+    pctx.lineWidth = 1.2;
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI + (i / 10) * Math.PI;
+      pctx.beginPath();
+      pctx.moveTo(cx + Math.cos(a) * (r - 12), cy + Math.sin(a) * (r - 12));
+      pctx.lineTo(cx + Math.cos(a) * (r - 8), cy + Math.sin(a) * (r - 8));
+      pctx.stroke();
+    }
+
+    // Sweeping brass needle with jitter in Warning/Critical
+    const pRatio = Math.max(0, Math.min(1, state.pressure / 100));
+    const jitter =
+      state.pressure >= 85
+        ? Math.sin(now * 0.045) * 0.045
+        : state.pressure >= 60
+          ? Math.sin(now * 0.025) * 0.018
+          : 0;
+    const nAngle = Math.PI + pRatio * Math.PI + jitter;
+
+    pctx.save();
+    pctx.strokeStyle = '#fff5dc';
+    pctx.lineWidth = 2.4;
+    pctx.beginPath();
+    pctx.moveTo(cx, cy);
+    pctx.lineTo(cx + Math.cos(nAngle) * (r - 10), cy + Math.sin(nAngle) * (r - 10));
+    pctx.stroke();
+
+    // Pivot cap
+    pctx.fillStyle = '#e9c26b';
+    pctx.beginPath();
+    pctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+    pctx.fill();
+    pctx.restore();
+
+    // Update badge text & zone styling
+    const pInt = Math.round(state.pressure);
+    pressureValEl.textContent = `${pInt}%`;
+    const isCrit = state.pressure >= 85;
+    const isWarn = state.pressure >= 60 && !isCrit;
+
+    pressureBoxEl.classList.toggle('zone-warning', isWarn);
+    pressureBoxEl.classList.toggle('zone-critical', isCrit);
+    pressureZoneEl.className = 'pressure-zone ' + (isCrit ? 'critical' : isWarn ? 'warning' : 'safe');
+    pressureZoneEl.textContent = isCrit ? 'CRITICAL' : isWarn ? 'WARNING' : 'SAFE';
+  }
+
   // --- Phase 2 & 3: Main Game Loop (State-Gated Delta-Time Update + Render) ---
   function update(dt) {
     if (gameMode !== GAME_STATES.PLAYING) return;
 
-    // Update expedition countdown timer
+    // Update expedition countdown timer & pressure accumulation
     if (state) {
       state.elapsedTime += dt;
       state.timerRemaining = Math.max(0, state.timerRemaining - dt);
       timerValEl.textContent = formatTime(state.timerRemaining);
       timerCard.classList.toggle('low', state.timerRemaining <= 30);
+
+      // Accumulate barometric pressure over time
+      state.pressure = Math.min(100, state.pressure + state.pressureRate * dt);
+      if (state.pressure >= 85 && !warnedCritical) {
+        warnedCritical = true;
+        playSfx('reef');
+        setLog('WARNING: Barometric pressure is CRITICAL! Stamp a landmark or Resupply to vent pressure!');
+      }
+      if (state.pressure >= 100 && !animShip) {
+        triggerDefeat('Barometric pressure exceeded the redline! Storm surge overwhelmed the vessel.');
+        return;
+      }
 
       if (state.timerRemaining <= 0 && !animShip) {
         triggerDefeat('The expedition hourglass ran out before charting completed.');
@@ -1791,6 +1904,7 @@
 
   function render(now) {
     drawChart(now);
+    drawPressureGauge(now);
   }
 
   function gameLoop(now) {

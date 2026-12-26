@@ -263,6 +263,84 @@ body {
   color: var(--ocean-deep);
 }
 
+/* Phase 9: Central Barometric Pressure Gauge */
+.pressure-gauge-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(160deg, #3c2718, #24160d);
+  border: 2px solid var(--brass);
+  border-radius: 9px;
+  padding: 3px 10px 3px 6px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.2);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.pressure-gauge-box.zone-warning {
+  border-color: #e9b949;
+  box-shadow: 0 0 10px rgba(233, 185, 73, 0.45), inset 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+@keyframes criticalPulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(197, 58, 60, 0.65), inset 0 2px 6px rgba(0, 0, 0, 0.5); }
+  50% { box-shadow: 0 0 18px rgba(239, 71, 74, 0.95), inset 0 2px 8px rgba(197, 58, 60, 0.35); }
+}
+
+.pressure-gauge-box.zone-critical {
+  border-color: #ef474a;
+  animation: criticalPulse 0.7s ease-in-out infinite;
+}
+
+#pressureCanvas {
+  display: block;
+  width: 110px;
+  height: 64px;
+}
+
+.pressure-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+  color: var(--parchment-light);
+}
+
+.pressure-label {
+  font-size: 0.58rem;
+  letter-spacing: 0.12em;
+  color: var(--brass-bright);
+  font-weight: bold;
+}
+
+.pressure-meta strong {
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pressure-zone {
+  font-size: 0.56rem;
+  letter-spacing: 0.1em;
+  font-weight: bold;
+  padding: 1px 5px;
+  border-radius: 3px;
+  margin-top: 2px;
+  text-align: center;
+}
+
+.pressure-zone.safe {
+  background: rgba(64, 145, 108, 0.35);
+  color: #95d5b2;
+}
+
+.pressure-zone.warning {
+  background: rgba(224, 159, 62, 0.35);
+  color: #ffd166;
+}
+
+.pressure-zone.critical {
+  background: rgba(197, 58, 60, 0.55);
+  color: #ffd6d6;
+}
+
 .wind-label {
   font-size: 0.64rem;
   letter-spacing: 0.1em;
