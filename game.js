@@ -30,26 +30,27 @@
   const LEVELS = [
     {
       id: 1,
-      title: 'I · Sunlit Atoll',
-      ink: 120,
-      maxInk: 120,
-      provisions: 100,
-      maxProvisions: 100,
+      title: 'I · Calm Waters',
+      ink: 140,
+      maxInk: 140,
+      provisions: 120,
+      maxProvisions: 120,
       hull: 100,
       wax: 2,
-      timeLimitSec: 180,
-      pressureRate: 1.5, // safe->redline pressure/sec
+      timeLimitSec: 210,
+      pressureRate: 0.85, // gentle beginner pressure pace
+      guided: true,
       start: { x: 110, y: 400 },
       wind: { angleDeg: 0, strengthPx: 0, label: 'Calm (0°)' },
       fogEnabled: false,
       landmarks: [
-        { id: 'lm1', name: 'Coral Lighthouse', x: 290, y: 270, radius: 18, surveyed: false },
-        { id: 'lm2', name: 'Saffron Cove', x: 520, y: 180, radius: 19, surveyed: false },
-        { id: 'lm3', name: 'Meridian Arch', x: 640, y: 375, radius: 20, surveyed: false }
+        { id: 'lm1', name: 'Coral Lighthouse', x: 255, y: 270, radius: 19, surveyed: false },
+        { id: 'lm2', name: 'Saffron Cove', x: 470, y: 175, radius: 19, surveyed: false },
+        { id: 'lm3', name: 'Meridian Arch', x: 635, y: 365, radius: 20, surveyed: false }
       ],
       reefs: [
-        { x: 390, y: 330, r: 34, label: 'Shoal' },
-        { x: 430, y: 120, r: 28, label: 'Barnacle Reef' }
+        { x: 410, y: 345, r: 30, label: 'Shoal' },
+        { x: 430, y: 105, r: 24, label: 'Barnacle Reef' }
       ]
     },
     {
@@ -602,8 +603,22 @@
 
     if (allLocked && !lastMatchedFlags.all && gameMode === GAME_STATES.PLAYING) {
       playSfx('match');
+      if (state.guided && state.legs === 0) {
+        setLog('Guide (Step 3/3): Sums locked! Click "Locked On — Plot Course!" or press Enter to sail.');
+      }
+    } else if (state.guided && state.legs === 0 && degMatched && !distMatched && !lastMatchedFlags.degStep && gameMode === GAME_STATES.PLAYING) {
+      setLog('Guide (Step 2/3): Bearing set! Slide beads on the 5s & 1s rods until DIST SUM shows ✓ MATCH.');
+      lastMatchedFlags.degStep = true;
     }
-    lastMatchedFlags = { fives: fivesDone, ones: onesDone, h: hDone, t: tDone, u: uDone, all: allLocked };
+    lastMatchedFlags = {
+      fives: fivesDone,
+      ones: onesDone,
+      h: hDone,
+      t: tDone,
+      u: uDone,
+      all: allLocked,
+      degStep: lastMatchedFlags.degStep || degMatched
+    };
   }
 
   function syncVerticalAbacusColumns() {
@@ -754,7 +769,8 @@
       timerRemaining: def.timeLimitSec,
       elapsedTime: 0,
       ledgerLocked: false,
-      pressure: 15, // starts safely in green zone
+      guided: !!def.guided,
+      pressure: def.guided ? 10 : 15, // starts very calm on Level 1
       pressureRate: def.pressureRate || 1.5,
       ship: { x: def.start.x, y: def.start.y },
       wind: { ...def.wind },
@@ -769,11 +785,12 @@
     pingEffect = null;
     warnedCritical = false;
     lastCountdownTickSec = -1;
+    lastMatchedFlags = { fives: false, ones: false, h: false, t: false, u: false, all: false, degStep: false };
     syncAbacusUI();
     setGameMode(nextMode);
     setLog(
       idx === 0
-        ? 'Chart I: Rotate the Azimuth Needle and slide Abacus beads to survey all 3 sunlit landmarks.'
+        ? 'Guide (Step 1/3): Rotate the Azimuth Needle toward Coral Lighthouse (green rim marker).'
         : 'Chart II: Watch the E-NE Gust drift & fog rings! Survey all 5 landmarks to finish the Atlas.'
     );
   }
