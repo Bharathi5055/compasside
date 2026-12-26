@@ -863,12 +863,56 @@ body {
   padding-top: 7px;
 }
 
+.obj-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 5px;
+}
+
 .obj-title {
   font-size: 0.68rem;
   font-weight: bold;
   letter-spacing: 0.1em;
   color: var(--ink-muted);
-  margin-bottom: 4px;
+}
+
+/* Phase 10: Ledger Lock & Urgent Countdown Feedback */
+.ledger-badge {
+  font-size: 0.58rem;
+  font-weight: bold;
+  letter-spacing: 0.1em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid #8c6d36;
+}
+
+.ledger-badge.unlocked {
+  background: rgba(125, 88, 28, 0.15);
+  color: #5c4218;
+}
+
+.ledger-badge.ready {
+  background: rgba(233, 185, 73, 0.3);
+  color: #6b4505;
+  border-color: #c9973e;
+}
+
+.ledger-badge.locked {
+  background: rgba(45, 106, 79, 0.25);
+  color: #1b4332;
+  border-color: #2d6a4f;
+}
+
+@keyframes urgentTick {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+.timer-card.urgent {
+  animation: urgentTick 0.6s ease-in-out infinite;
+  border-color: #ef474a;
+  background: rgba(255, 212, 210, 0.92);
 }
 
 #objectiveList {

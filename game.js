@@ -170,6 +170,8 @@
   const sumDegValEl = document.getElementById('sumDegVal');
   const sumDegStatusEl = document.getElementById('sumDegStatus');
   const objectiveListEl = document.getElementById('objectiveList');
+  const ledgerBadgeEl = document.getElementById('ledgerBadge');
+  let lastCountdownTickSec = -1;
 
   let lastMatchedFlags = { fives: false, ones: false, h: false, t: false, u: false, all: false };
 
@@ -751,6 +753,7 @@
       timeLimitSec: def.timeLimitSec,
       timerRemaining: def.timeLimitSec,
       elapsedTime: 0,
+      ledgerLocked: false,
       pressure: 15, // starts safely in green zone
       pressureRate: def.pressureRate || 1.5,
       ship: { x: def.start.x, y: def.start.y },
@@ -765,6 +768,7 @@
     animShip = null;
     pingEffect = null;
     warnedCritical = false;
+    lastCountdownTickSec = -1;
     syncAbacusUI();
     setGameMode(nextMode);
     setLog(
@@ -808,6 +812,23 @@
     // Timer
     timerValEl.textContent = formatTime(state.timerRemaining);
     timerCard.classList.toggle('low', state.timerRemaining <= 30);
+    timerCard.classList.toggle('urgent', state.timerRemaining <= 10 && gameMode === GAME_STATES.PLAYING);
+
+    // Phase 10: Ledger Lock Badge Sync
+    if (ledgerBadgeEl) {
+      const done = state.landmarks.filter(l => l.surveyed).length;
+      const total = state.landmarks.length;
+      if (state.ledgerLocked) {
+        ledgerBadgeEl.className = 'ledger-badge locked';
+        ledgerBadgeEl.textContent = '🔒 SEALED';
+      } else if (done >= total - 1 && done < total) {
+        ledgerBadgeEl.className = 'ledger-badge ready';
+        ledgerBadgeEl.textContent = `FINAL (${done}/${total})`;
+      } else {
+        ledgerBadgeEl.className = 'ledger-badge unlocked';
+        ledgerBadgeEl.textContent = `OPEN (${done}/${total})`;
+      }
+    }
 
     // Wind
     windTextEl.textContent = state.wind.label;
@@ -1009,9 +1030,22 @@
     modalOverlay.classList.remove('hidden');
   }
 
+  // --- Phase 10: Ledger Column Validation & Lock-State Detection ---
+  function validateLedgerColumns() {
+    const total = state.landmarks.length;
+    const validCount = state.landmarks.filter(l => l.surveyed).length;
+    return {
+      total,
+      validCount,
+      allValid: validCount === total
+    };
+  }
+
   function checkEndConditions() {
-    const allDone = state.landmarks.every(l => l.surveyed);
-    if (allDone) {
+    const ledger = validateLedgerColumns();
+    if (ledger.allValid) {
+      state.ledgerLocked = true;
+      updateHUD();
       setGameMode(GAME_STATES.VICTORY);
       playSfx('win');
       const isLastLevel = levelIndex === LEVELS.length - 1;
@@ -1022,15 +1056,15 @@
             ? 'Seasoned Navigator'
             : 'Apprentice Drafter';
 
-      modalSeal.textContent = isLastLevel ? '♛' : '★';
-      modalTitle.textContent = isLastLevel ? 'Grand Atlas Complete!' : 'Chart I Complete!';
+      modalSeal.textContent = isLastLevel ? '♛' : '🔒';
+      modalTitle.textContent = isLastLevel ? 'Grand Ledger Sealed!' : 'Chart I Ledger Locked!';
       modalBody.textContent = isLastLevel
-        ? `You charted both seas in full. Royal Rank: ${rank}.`
-        : 'Every landmark on Sunlit Atoll is sealed. Ready for the Tempest Archipelago?';
+        ? `All ${ledger.total} columns validated before countdown expiry. Royal Rank: ${rank}.`
+        : `All ${ledger.validCount}/${ledger.total} landmarks sealed in the ledger! Ready for the Tempest Archipelago?`;
       modalStats.innerHTML = `
-        <span>Ink Left: <strong>${state.ink}</strong></span>
-        <span>Hull: <strong>${state.hull}%</strong></span>
+        <span>Ledger: <strong>LOCKED</strong></span>
         <span>Time Left: <strong>${formatTime(state.timerRemaining)}</strong></span>
+        <span>Hull: <strong>${state.hull}%</strong></span>
       `;
       modalPrimaryBtn.textContent = isLastLevel ? 'Play Again (Chart I)' : 'Sail to Chart II →';
       modalSecondaryBtn.textContent = 'Replay This Chart';
@@ -1042,7 +1076,7 @@
     let failReason = null;
     if (state.hull <= 0) failReason = 'Your hull shattered upon the jagged reefs.';
     else if (state.pressure >= 100) failReason = 'Barometric pressure exceeded the redline! Storm surge overwhelmed the vessel.';
-    else if (state.timerRemaining <= 0) failReason = 'The expedition hourglass ran out before charting completed.';
+    else if (state.timerRemaining <= 0) failReason = `Ledger countdown expired (${ledger.validCount}/${ledger.total} landmarks sealed).`;
     else if (state.provisions <= 0 && state.wax === 0) failReason = 'Provisions ran dry with no Wax Seal to resupply.';
     else if (state.ink < 4 && state.wax === 0) failReason = 'Your inkwell is empty with no Wax Seal to refill.';
 
@@ -1868,6 +1902,14 @@
       state.timerRemaining = Math.max(0, state.timerRemaining - dt);
       timerValEl.textContent = formatTime(state.timerRemaining);
       timerCard.classList.toggle('low', state.timerRemaining <= 30);
+      timerCard.classList.toggle('urgent', state.timerRemaining <= 10);
+
+      // Final 10-second ledger countdown tick cue
+      const secLeft = Math.ceil(state.timerRemaining);
+      if (secLeft > 0 && secLeft <= 10 && secLeft !== lastCountdownTickSec) {
+        lastCountdownTickSec = secLeft;
+        playTone(520 + (10 - secLeft) * 35, 0.05, 'triangle', 0.05);
+      }
 
       // Accumulate barometric pressure over time
       state.pressure = Math.min(100, state.pressure + state.pressureRate * dt);
@@ -1882,7 +1924,8 @@
       }
 
       if (state.timerRemaining <= 0 && !animShip) {
-        triggerDefeat('The expedition hourglass ran out before charting completed.');
+        const ledger = validateLedgerColumns();
+        triggerDefeat(`Ledger countdown expired (${ledger.validCount}/${ledger.total} landmarks sealed).`);
         return;
       }
     }
