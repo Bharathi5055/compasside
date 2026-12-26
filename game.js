@@ -1547,11 +1547,8 @@
       ctx.restore();
     }
 
-    // Soft antique vignette
-    const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.3, w * 0.5, h * 0.5, w * 0.65);
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, palette.vignette);
-    ctx.fillStyle = vig;
+    // Soft antique vignette (cached per chart)
+    ctx.fillStyle = getVignetteGradient(w, h, palette, state.id);
     ctx.fillRect(0, 0, w, h);
 
     // Phase 17: Critical pressure redline pulsing border vignette
@@ -1582,18 +1579,39 @@
     });
   }
 
+  // Phase 20: Cached static canvas gradients per chart ID
+  const oceanGradCache = {};
+  const vignetteCache = {};
+
+  function getOceanGradient(w, h, palette, id) {
+    if (!oceanGradCache[id]) {
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 60, w * 0.5, h * 0.5, 520);
+      grad.addColorStop(0, palette.oceanInner);
+      grad.addColorStop(0.65, palette.oceanMid);
+      grad.addColorStop(1, palette.oceanOuter);
+      oceanGradCache[id] = grad;
+    }
+    return oceanGradCache[id];
+  }
+
+  function getVignetteGradient(w, h, palette, id) {
+    if (!vignetteCache[id]) {
+      const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.3, w * 0.5, h * 0.5, w * 0.65);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, palette.vignette);
+      vignetteCache[id] = vig;
+    }
+    return vignetteCache[id];
+  }
+
   // --- Rendering: Nautical Chart ---
   function drawChart(now) {
     const w = CHART_WIDTH;
     const h = CHART_HEIGHT;
     const palette = CHART_PALETTES[state.id] || CHART_PALETTES[1];
 
-    // Ocean gradient base
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 60, w * 0.5, h * 0.5, 520);
-    grad.addColorStop(0, palette.oceanInner);
-    grad.addColorStop(0.65, palette.oceanMid);
-    grad.addColorStop(1, palette.oceanOuter);
-    ctx.fillStyle = grad;
+    // Cached ocean gradient base
+    ctx.fillStyle = getOceanGradient(w, h, palette, state.id);
     ctx.fillRect(0, 0, w, h);
 
     // Subtle drifting ocean swells
@@ -2382,7 +2400,10 @@
 
   function render(now) {
     drawChart(now);
-    drawPressureGauge(now);
+    // Only redraw pressure gauge actively during play or when particles/flashes run
+    if (gameMode === GAME_STATES.PLAYING) {
+      drawPressureGauge(now);
+    }
   }
 
   function gameLoop(now) {

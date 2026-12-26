@@ -1191,3 +1191,39 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* Phase 20: Small Tablet / Mobile Responsive Layout */
+@media (max-width: 600px) {
+  body {
+    padding: 8px;
+  }
+  .top-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .level-badge {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .top-actions {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .res-card {
+    min-width: 94px;
+    flex: 1 1 44%;
+  }
+  .pressure-gauge-box {
+    width: 100%;
+    justify-content: center;
+  }
+  .wind-indicator {
+    width: 100%;
+    justify-content: center;
+  }
+  .modal-card {
+    padding: 18px 16px;
+  }
+}
