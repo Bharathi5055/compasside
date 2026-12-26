@@ -150,7 +150,15 @@
   const valHundredsEl = document.getElementById('valHundreds');
   const valTensEl = document.getElementById('valTens');
   const valUnitsEl = document.getElementById('valUnits');
+  const sumDistRowEl = document.getElementById('sumDistRow');
+  const sumDistValEl = document.getElementById('sumDistVal');
+  const sumDistStatusEl = document.getElementById('sumDistStatus');
+  const sumDegRowEl = document.getElementById('sumDegRow');
+  const sumDegValEl = document.getElementById('sumDegVal');
+  const sumDegStatusEl = document.getElementById('sumDegStatus');
   const objectiveListEl = document.getElementById('objectiveList');
+
+  let lastMatchedFlags = { fives: false, ones: false, h: false, t: false, u: false, all: false };
 
   const plotBtn = document.getElementById('plotBtn');
   const pingBtn = document.getElementById('pingBtn');
@@ -219,6 +227,10 @@
     if (kind === 'ping') {
       playTone(880, 0.35, 'sine', 0.08);
       setTimeout(() => playTone(1174, 0.28, 'sine', 0.05), 110);
+    }
+    if (kind === 'match') {
+      playTone(660, 0.12, 'triangle', 0.06);
+      setTimeout(() => playTone(880, 0.16, 'sine', 0.06), 70);
     }
     if (kind === 'win') {
       [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.26, 'triangle', 0.08), i * 110));
@@ -468,6 +480,117 @@
     });
   }
 
+  // --- Phase 7: Column Sum Calculation & Target Comparison System ---
+  function calculateColumnSums() {
+    const distFives = beadsFives * 5;
+    const distOnes = beadsOnes * 1;
+    const distTotal = distFives + distOnes;
+
+    const hDigit = Math.floor(bearingDeg / 100);
+    const tDigit = Math.floor((bearingDeg % 100) / 10);
+    const uDigit = bearingDeg % 10;
+
+    return {
+      distFives,
+      distOnes,
+      distTotal,
+      hDigit,
+      tDigit,
+      uDigit,
+      degHundreds: hDigit * 100,
+      degTens: tDigit * 10,
+      degUnits: uDigit,
+      bearingTotal: bearingDeg
+    };
+  }
+
+  function getNearestTargetValues() {
+    if (!state || !state.landmarks) return null;
+    const remaining = state.landmarks.filter(l => !l.surveyed);
+    if (remaining.length === 0) return null;
+    remaining.sort(
+      (a, b) =>
+        Math.hypot(a.x - state.ship.x, a.y - state.ship.y) -
+        Math.hypot(b.x - state.ship.x, b.y - state.ship.y)
+    );
+    const target = remaining[0];
+    const distPx = Math.hypot(target.x - state.ship.x, target.y - state.ship.y);
+    const targetLeagues = Math.max(1, Math.min(24, Math.round(distPx / LEAGUE_PX)));
+    const rawDeg = (Math.atan2(target.y - state.ship.y, target.x - state.ship.x) * 180) / Math.PI + 90;
+    const targetDeg = ((Math.round(rawDeg) % 360) + 360) % 360;
+    return { name: target.name, targetLeagues, targetDeg };
+  }
+
+  function updateColumnSumsUI() {
+    const sums = calculateColumnSums();
+    sumDistValEl.textContent = `${sums.distFives} + ${sums.distOnes} = ${sums.distTotal} lg`;
+    sumDegValEl.textContent = `${sums.degHundreds}+${sums.degTens}+${sums.degUnits} = ${String(sums.bearingTotal).padStart(3, '0')}°`;
+
+    const target = getNearestTargetValues();
+    if (!target) {
+      sumDistStatusEl.textContent = 'Charted';
+      sumDegStatusEl.textContent = 'Charted';
+      sumDistRowEl.classList.remove('matched');
+      sumDegRowEl.classList.remove('matched');
+      plotBtn.classList.remove('locked-on');
+      plotBtn.textContent = '✒ Plot & Sail Course';
+      return;
+    }
+
+    const th = Math.floor(target.targetDeg / 100);
+    const tt = Math.floor((target.targetDeg % 100) / 10);
+    const tu = target.targetDeg % 10;
+    const tf = Math.floor(target.targetLeagues / 5);
+    const to = target.targetLeagues % 5;
+
+    const fivesDone = beadsFives === tf;
+    const onesDone = beadsOnes === to;
+    const hDone = sums.hDigit === th;
+    const tDone = sums.tDigit === tt;
+    const uDone = sums.uDigit === tu;
+
+    // Highlight individual completed rods/columns
+    rodFivesEl.parentElement.classList.toggle('col-matched', fivesDone);
+    rodOnesEl.parentElement.classList.toggle('col-matched', onesDone);
+    colHundredsEl.parentElement.classList.toggle('col-matched', hDone);
+    colTensEl.parentElement.classList.toggle('col-matched', tDone);
+    colUnitsEl.parentElement.classList.toggle('col-matched', uDone);
+
+    // Overall sum comparison (within tolerance so players can sail smoothly)
+    const distDiff = sums.distTotal - target.targetLeagues;
+    const degDeltaRaw = Math.abs(sums.bearingTotal - target.targetDeg);
+    const degDiff = Math.min(degDeltaRaw, 360 - degDeltaRaw);
+
+    const distMatched = Math.abs(distDiff) <= 1;
+    const degMatched = degDiff <= 6;
+
+    sumDistRowEl.classList.toggle('matched', distMatched);
+    sumDegRowEl.classList.toggle('matched', degMatched);
+
+    // Keep exact target hint subtle on Chart II (wind/fog mode), clearer on Chart I
+    const showHint = !state.fogEnabled;
+    sumDistStatusEl.textContent = distMatched
+      ? '✓ MATCH'
+      : showHint
+        ? `Target ${target.targetLeagues} lg`
+        : distDiff < 0 ? 'Too short' : 'Too far';
+
+    sumDegStatusEl.textContent = degMatched
+      ? '✓ MATCH'
+      : showHint
+        ? `Target ${String(target.targetDeg).padStart(3, '0')}°`
+        : `Off ${degDiff}°`;
+
+    const allLocked = distMatched && degMatched;
+    plotBtn.classList.toggle('locked-on', allLocked && gameMode === GAME_STATES.PLAYING);
+    plotBtn.textContent = allLocked ? '✓ Locked On — Plot Course!' : '✒ Plot & Sail Course';
+
+    if (allLocked && !lastMatchedFlags.all && gameMode === GAME_STATES.PLAYING) {
+      playSfx('match');
+    }
+    lastMatchedFlags = { fives: fivesDone, ones: onesDone, h: hDone, t: tDone, u: uDone, all: allLocked };
+  }
+
   function syncVerticalAbacusColumns() {
     const h = Math.floor(bearingDeg / 100);
     const t = Math.floor((bearingDeg % 100) / 10);
@@ -478,6 +601,7 @@
     positionVerticalBeads(colHundredsEl, h, 3);
     positionVerticalBeads(colTensEl, t, 9);
     positionVerticalBeads(colUnitsEl, u, 9);
+    updateColumnSumsUI();
   }
 
   function getDistanceLeagues() {
@@ -503,6 +627,7 @@
     estInkEl.textContent = `${cost.ink} Ink`;
     estProvEl.textContent = `${cost.prov} Prov`;
     plotBtn.disabled = gameMode !== GAME_STATES.PLAYING || !!animShip || leagues === 0;
+    updateColumnSumsUI();
   }
 
   // --- Bearing helpers ---
@@ -653,6 +778,8 @@
       li.textContent = `${lm.surveyed ? '●' : '○'} ${lm.name}`;
       objectiveListEl.appendChild(li);
     });
+
+    updateColumnSumsUI();
   }
 
   // --- Geometry helpers ---

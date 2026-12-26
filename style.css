@@ -634,6 +634,80 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Phase 7: Column Sum Comparator & Completed Column Highlights */
+.sum-comparator {
+  border-top: 1px solid rgba(233, 194, 107, 0.28);
+  padding-top: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sum-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  background: rgba(12, 7, 3, 0.42);
+  border: 1px solid rgba(201, 151, 62, 0.3);
+  border-radius: 5px;
+  padding: 4px 7px;
+  font-size: 0.68rem;
+  color: #e6d2a4;
+}
+
+.sum-row.matched {
+  border-color: #52b788;
+  background: rgba(45, 106, 79, 0.35);
+}
+
+.sum-label {
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  color: var(--brass-bright);
+  font-weight: bold;
+}
+
+.sum-row strong {
+  font-size: 0.71rem;
+  font-variant-numeric: tabular-nums;
+  color: #fff6df;
+}
+
+.sum-status {
+  font-size: 0.63rem;
+  font-weight: bold;
+  color: #d9c08d;
+  white-space: nowrap;
+}
+
+.sum-row.matched .sum-status {
+  color: #95d5b2;
+}
+
+.v-col.col-matched .v-track {
+  border-color: #52b788;
+  box-shadow: 0 0 8px rgba(82, 183, 136, 0.5);
+}
+
+.v-col.col-matched .v-val {
+  color: #95d5b2;
+}
+
+.abacus-row.col-matched .rod {
+  box-shadow: 0 0 0 1px #52b788, inset 0 0 6px rgba(82, 183, 136, 0.35);
+}
+
+.abacus-row.col-matched .rod-count {
+  color: #95d5b2;
+}
+
+.primary-btn.locked-on {
+  background: linear-gradient(180deg, #40916c, #2d6a4f);
+  border-color: #1b4332;
+  box-shadow: 0 4px 14px rgba(45, 106, 79, 0.55), inset 0 1px 0 rgba(216, 243, 220, 0.4);
+}
+
 .cost-preview {
   margin-top: 8px;
   text-align: center;
