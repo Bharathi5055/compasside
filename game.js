@@ -269,6 +269,160 @@
     });
   }
 
+  // --- Phase 6: Bead Dragging, Collision Clamping & Snapping Feedback ---
+  function triggerSnapFlash(el) {
+    if (!el) return;
+    el.classList.remove('snap-flash');
+    void el.offsetWidth; // restart CSS keyframe
+    el.classList.add('snap-flash');
+  }
+
+  function attachHorizontalBeadMechanics(bead, rodEl, idx, total, unit) {
+    const beadW = 24;
+    const gap = 2;
+    const pad = 4;
+    let dragging = false;
+    let startX = 0;
+    let startLeft = 0;
+    let moved = false;
+
+    bead.addEventListener('pointerdown', e => {
+      if (gameMode !== GAME_STATES.PLAYING || animShip) return;
+      dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startLeft = parseFloat(bead.style.left) || pad;
+      bead.classList.add('dragging');
+      rodEl.classList.add('track-active');
+      bead.setPointerCapture(e.pointerId);
+    });
+
+    bead.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      if (Math.abs(dx) > 4) moved = true;
+
+      // Track boundaries & neighbor bead collision bounds
+      const trackW = rodEl.clientWidth || 196;
+      const minX = pad + idx * (beadW + gap);
+      const maxX = Math.max(minX, trackW - pad - beadW - (total - 1 - idx) * (beadW + gap));
+      const clamped = Math.max(minX, Math.min(maxX, startLeft + dx));
+      bead.style.left = `${clamped}px`;
+
+      // Push colliding neighbor beads smoothly during drag
+      const allBeads = Array.from(rodEl.querySelectorAll('.bead'));
+      for (let j = idx - 1; j >= 0; j--) {
+        const rightLimit = parseFloat(allBeads[j + 1].style.left) - (beadW + gap);
+        const cur = parseFloat(allBeads[j].style.left) || pad;
+        if (cur > rightLimit) allBeads[j].style.left = `${rightLimit}px`;
+      }
+      for (let j = idx + 1; j < total; j++) {
+        const leftLimit = parseFloat(allBeads[j - 1].style.left) + (beadW + gap);
+        const cur = parseFloat(allBeads[j].style.left) || pad;
+        if (cur < leftLimit) allBeads[j].style.left = `${leftLimit}px`;
+      }
+    });
+
+    const endDrag = e => {
+      if (!dragging) return;
+      dragging = false;
+      bead.classList.remove('dragging');
+      rodEl.classList.remove('track-active');
+
+      const beadNumber = idx + 1;
+      const currentCount = unit === 5 ? beadsFives : beadsOnes;
+      let nextCount = currentCount;
+
+      if (!moved) {
+        // Short click toggles this bead cleanly
+        nextCount = currentCount === beadNumber ? beadNumber - 1 : beadNumber;
+      } else {
+        // Snap based on bead position relative to track midpoint
+        const trackW = rodEl.clientWidth || 196;
+        const beadCenter = (parseFloat(bead.style.left) || 0) + beadW / 2;
+        nextCount = beadCenter < trackW / 2 ? Math.max(currentCount, beadNumber) : Math.min(currentCount, beadNumber - 1);
+      }
+
+      if (unit === 5) beadsFives = Math.max(0, Math.min(total, nextCount));
+      else beadsOnes = Math.max(0, Math.min(total, nextCount));
+
+      playSfx('bead');
+      syncAbacusUI();
+      triggerSnapFlash(bead);
+      triggerSnapFlash(unit === 5 ? countFivesEl : countOnesEl);
+      if (e && bead.hasPointerCapture?.(e.pointerId)) bead.releasePointerCapture(e.pointerId);
+    };
+
+    bead.addEventListener('pointerup', endDrag);
+    bead.addEventListener('pointercancel', endDrag);
+  }
+
+  function attachVerticalBeadMechanics(vb, colEl, idx, total, stepVal) {
+    const beadH = 10;
+    const pad = 4;
+    let dragging = false;
+    let startY = 0;
+    let startTop = 0;
+    let moved = false;
+
+    vb.addEventListener('pointerdown', e => {
+      if (gameMode !== GAME_STATES.PLAYING || animShip) return;
+      dragging = true;
+      moved = false;
+      startY = e.clientY;
+      startTop = parseFloat(vb.style.top) || pad;
+      vb.classList.add('dragging');
+      colEl.classList.add('track-active');
+      vb.setPointerCapture(e.pointerId);
+    });
+
+    vb.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dy = e.clientY - startY;
+      if (Math.abs(dy) > 3) moved = true;
+
+      const trackH = colEl.clientHeight || 92;
+      const step = Math.min(11, Math.floor((trackH - 14) / Math.max(1, total)));
+      const minY = pad + idx * step;
+      const maxY = Math.max(minY, trackH - pad - beadH - (total - 1 - idx) * step);
+      vb.style.top = `${Math.max(minY, Math.min(maxY, startTop + dy))}px`;
+    });
+
+    const endDrag = e => {
+      if (!dragging) return;
+      dragging = false;
+      vb.classList.remove('dragging');
+      colEl.classList.remove('track-active');
+
+      const beadNumber = idx + 1;
+      const h = Math.floor(bearingDeg / 100);
+      const t = Math.floor((bearingDeg % 100) / 10);
+      const u = bearingDeg % 10;
+      const curPlace = stepVal === 100 ? h : stepVal === 10 ? t : u;
+      let nextPlace = curPlace;
+
+      if (!moved) {
+        nextPlace = curPlace === beadNumber ? beadNumber - 1 : beadNumber;
+      } else {
+        const trackH = colEl.clientHeight || 92;
+        const centerY = (parseFloat(vb.style.top) || 0) + beadH / 2;
+        nextPlace = centerY < trackH / 2 ? Math.max(curPlace, beadNumber) : Math.min(curPlace, beadNumber - 1);
+      }
+
+      const nh = stepVal === 100 ? nextPlace : h;
+      const nt = stepVal === 10 ? nextPlace : t;
+      const nu = stepVal === 1 ? nextPlace : u;
+      setBearing(Math.min(359, nh * 100 + nt * 10 + nu));
+      playSfx('bead');
+      triggerSnapFlash(vb);
+      triggerSnapFlash(stepVal === 100 ? valHundredsEl : stepVal === 10 ? valTensEl : valUnitsEl);
+      if (e && vb.hasPointerCapture?.(e.pointerId)) vb.releasePointerCapture(e.pointerId);
+    };
+
+    vb.addEventListener('pointerup', endDrag);
+    vb.addEventListener('pointercancel', endDrag);
+  }
+
   function buildAbacusRods() {
     // Horizontal distance rods (5s and 1s)
     [
@@ -276,48 +430,30 @@
       { el: rodOnesEl, unit: 1 }
     ].forEach(({ el, unit }) => {
       el.querySelectorAll('.bead').forEach(n => n.remove());
-      for (let i = 1; i <= 4; i++) {
+      for (let i = 0; i < 4; i++) {
         const bead = document.createElement('button');
         bead.type = 'button';
         bead.className = 'bead';
-        bead.title = `Slide ${i} bead${i > 1 ? 's' : ''} (${i * unit} leagues)`;
-        bead.addEventListener('click', () => {
-          if (gameMode !== GAME_STATES.PLAYING || animShip) return;
-          if (unit === 5) beadsFives = (beadsFives === i) ? i - 1 : i;
-          else beadsOnes = (beadsOnes === i) ? i - 1 : i;
-          playSfx('bead');
-          syncAbacusUI();
-        });
+        bead.title = `Drag or click to set ${(i + 1) * unit} leagues`;
         el.appendChild(bead);
+        attachHorizontalBeadMechanics(bead, el, i, 4, unit);
       }
     });
 
-    // Vertical azimuth-degree counting columns (100s max 3, 10s max 5 paired x2, 1s max 5 paired x2)
+    // Vertical azimuth-degree counting columns (100s max 3, 10s max 9, 1s max 9)
     [
       { el: colHundredsEl, count: 3, stepVal: 100 },
       { el: colTensEl, count: 9, stepVal: 10 },
       { el: colUnitsEl, count: 9, stepVal: 1 }
     ].forEach(({ el, count, stepVal }) => {
       el.innerHTML = '';
-      for (let i = 1; i <= count; i++) {
+      for (let i = 0; i < count; i++) {
         const vb = document.createElement('button');
         vb.type = 'button';
         vb.className = 'v-bead';
-        vb.title = `Set ${stepVal}° place to ${i}`;
-        vb.addEventListener('click', () => {
-          if (gameMode !== GAME_STATES.PLAYING || animShip) return;
-          const h = Math.floor(bearingDeg / 100);
-          const t = Math.floor((bearingDeg % 100) / 10);
-          const u = bearingDeg % 10;
-          let nh = h, nt = t, nu = u;
-          if (stepVal === 100) nh = (h === i) ? i - 1 : i;
-          if (stepVal === 10) nt = (t === i) ? i - 1 : i;
-          if (stepVal === 1) nu = (u === i) ? i - 1 : i;
-          const next = Math.min(359, nh * 100 + nt * 10 + nu);
-          setBearing(next);
-          playSfx('bead');
-        });
+        vb.title = `Drag or click to set ${stepVal}° place to ${i + 1}`;
         el.appendChild(vb);
+        attachVerticalBeadMechanics(vb, el, i, count, stepVal);
       }
     });
 
@@ -327,6 +463,8 @@
       beadsOnes = 0;
       playSfx('tick');
       syncAbacusUI();
+      triggerSnapFlash(countFivesEl);
+      triggerSnapFlash(countOnesEl);
     });
   }
 
@@ -1342,10 +1480,38 @@
       } else {
         togglePause();
       }
-    } else if (gameMode === GAME_STATES.PLAYING && e.key === 'ArrowLeft') {
-      setBearing(bearingDeg - 3);
-    } else if (gameMode === GAME_STATES.PLAYING && e.key === 'ArrowRight') {
-      setBearing(bearingDeg + 3);
+    } else if (gameMode === GAME_STATES.PLAYING && !animShip) {
+      if (e.key === 'ArrowLeft') {
+        setBearing(bearingDeg - (e.shiftKey ? 10 : 3));
+      } else if (e.key === 'ArrowRight') {
+        setBearing(bearingDeg + (e.shiftKey ? 10 : 3));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          beadsFives = Math.min(4, beadsFives + 1);
+          triggerSnapFlash(countFivesEl);
+        } else {
+          beadsOnes = Math.min(4, beadsOnes + 1);
+          triggerSnapFlash(countOnesEl);
+        }
+        playSfx('bead');
+        syncAbacusUI();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          beadsFives = Math.max(0, beadsFives - 1);
+          triggerSnapFlash(countFivesEl);
+        } else {
+          beadsOnes = Math.max(0, beadsOnes - 1);
+          triggerSnapFlash(countOnesEl);
+        }
+        playSfx('bead');
+        syncAbacusUI();
+      } else if (e.key === 'Enter' && modalOverlay.classList.contains('hidden')) {
+        plotCourse();
+      } else if (e.key === 'Enter' && !modalOverlay.classList.contains('hidden')) {
+        modalPrimaryBtn.click();
+      }
     } else if (e.key === 'Enter' && !modalOverlay.classList.contains('hidden')) {
       modalPrimaryBtn.click();
     }
