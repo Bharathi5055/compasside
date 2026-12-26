@@ -55,30 +55,36 @@
     },
     {
       id: 2,
-      title: 'II · Tempest Archipelago',
-      ink: 130,
-      maxInk: 130,
-      provisions: 105,
-      maxProvisions: 105,
+      title: 'II · Declination Storm',
+      ink: 120,
+      maxInk: 120,
+      provisions: 95,
+      maxProvisions: 95,
       hull: 100,
       wax: 2,
-      timeLimitSec: 210,
-      pressureRate: 2.3, // stormier pressure rise on Chart II
-      start: { x: 95, y: 255 },
+      timeLimitSec: 165,
+      pressureRate: 2.6, // heightened storm pressure
+      splitLane: true,
+      hasStorms: true,
+      start: { x: 90, y: 255 },
       wind: { angleDeg: 20, strengthPx: 26, label: 'E-NE Gust (1.1 lg)' },
       fogEnabled: true,
       landmarks: [
-        { id: 'lm1', name: 'Amber Cay', x: 265, y: 130, radius: 17, surveyed: false },
-        { id: 'lm2', name: 'Basalt Spire', x: 470, y: 115, radius: 17, surveyed: false },
-        { id: 'lm3', name: 'Twin Bell Buoy', x: 650, y: 225, radius: 18, surveyed: false },
-        { id: 'lm4', name: 'Whispering Shoal', x: 530, y: 390, radius: 18, surveyed: false },
-        { id: 'lm5', name: 'Crown Atoll', x: 295, y: 395, radius: 19, surveyed: false }
+        { id: 'lm1', name: 'Amber Cay', x: 265, y: 125, radius: 17, surveyed: false },
+        { id: 'lm2', name: 'Basalt Spire', x: 470, y: 112, radius: 17, surveyed: false },
+        { id: 'lm3', name: 'Twin Bell Buoy', x: 652, y: 225, radius: 18, surveyed: false },
+        { id: 'lm4', name: 'Whispering Shoal', x: 530, y: 392, radius: 18, surveyed: false },
+        { id: 'lm5', name: 'Crown Atoll', x: 295, y: 396, radius: 19, surveyed: false }
       ],
       reefs: [
         { x: 345, y: 235, r: 36, label: 'Jagged Reef' },
         { x: 515, y: 255, r: 32, label: 'Squall Rock' },
-        { x: 190, y: 350, r: 26, label: 'Fang Shoal' },
-        { x: 625, y: 345, r: 25, label: 'Siren Bank' }
+        { x: 190, y: 355, r: 26, label: 'Fang Shoal' },
+        { x: 625, y: 345, r: 25, label: 'Siren Bank' },
+        { x: 385, y: 140, r: 21, label: 'Iron Tooth' }
+      ],
+      storms: [
+        { x: 410, y: 290, baseX: 410, baseY: 290, r: 44, phase: 0 }
       ]
     }
   ];
@@ -174,6 +180,8 @@
   const sumDegStatusEl = document.getElementById('sumDegStatus');
   const objectiveListEl = document.getElementById('objectiveList');
   const ledgerBadgeEl = document.getElementById('ledgerBadge');
+  const dualTargetNoteEl = document.getElementById('dualTargetNote');
+  const abacusFrameEl = document.querySelector('.abacus-frame');
   let lastCountdownTickSec = -1;
 
   let lastMatchedFlags = { fives: false, ones: false, h: false, t: false, u: false, all: false };
@@ -781,7 +789,11 @@
       elapsedTime: 0,
       ledgerLocked: false,
       guided: !!def.guided,
-      pressure: def.guided ? 10 : 15, // starts very calm on Level 1
+      splitLane: !!def.splitLane,
+      hasStorms: !!def.hasStorms,
+      stormShiftTimer: 0,
+      storms: (def.storms || []).map(s => ({ ...s })),
+      pressure: def.guided ? 10 : 18, // slightly higher opening pressure on Level 2
       pressureRate: def.pressureRate || 1.5,
       ship: { x: def.start.x, y: def.start.y },
       wind: { ...def.wind },
@@ -802,7 +814,7 @@
     setLog(
       idx === 0
         ? 'Guide (Step 1/3): Rotate the Azimuth Needle toward Coral Lighthouse (green rim marker).'
-        : 'Chart II: Watch the E-NE Gust drift & fog rings! Survey all 5 landmarks to finish the Atlas.'
+        : 'Chart II (Declination Storm): Dual targets active! Watch the shifting storm cell & split-lane abacus.'
     );
   }
 
@@ -879,6 +891,26 @@
     refillBtn.disabled = !hasWax;
     plotBtn.disabled = !isPlaying || !!animShip || getDistanceLeagues() === 0;
 
+    // Phase 13: Split-Lane Abacus Mode & Dual Simultaneous Target Note
+    if (abacusFrameEl) {
+      abacusFrameEl.classList.toggle('split-lane', !!state.splitLane);
+    }
+    if (dualTargetNoteEl) {
+      const rem = state.landmarks
+        .filter(l => !l.surveyed)
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - state.ship.x, a.y - state.ship.y) -
+            Math.hypot(b.x - state.ship.x, b.y - state.ship.y)
+        );
+      if (state.splitLane && rem.length >= 2) {
+        dualTargetNoteEl.classList.remove('hidden');
+        dualTargetNoteEl.innerHTML = `<strong>Dual Targets:</strong> A) ${rem[0].name} · B) ${rem[1].name}`;
+      } else {
+        dualTargetNoteEl.classList.add('hidden');
+      }
+    }
+
     // Objective checklist
     objectiveListEl.innerHTML = '';
     state.landmarks.forEach(lm => {
@@ -952,6 +984,11 @@
       distPointToSegment(r.x, r.y, from.x, from.y, to.x, to.y) < r.r + 4
     );
 
+    // Check shifting declination storm intersection
+    const hitStorm = (state.storms || []).some(
+      s => distPointToSegment(s.x, s.y, from.x, from.y, to.x, to.y) < s.r
+    );
+
     playSfx('plot');
     updateHUD();
 
@@ -961,7 +998,8 @@
       toX: to.x,
       toY: to.y,
       t: 0,
-      hitReefs
+      hitReefs,
+      hitStorm
     };
   }
 
@@ -977,6 +1015,14 @@
     });
 
     const notes = [];
+
+    if (anim.hitStorm) {
+      state.hull = Math.max(0, state.hull - 14);
+      state.pressure = Math.min(100, state.pressure + 12);
+      notes.push('Crossed Declination Storm (−14% Hull, +12% Pressure).');
+      showToast('✕ Storm Squall! −14% Hull', 'error');
+      playSfx('reef');
+    }
 
     if (anim.hitReefs.length > 0) {
       const dmg = anim.hitReefs.length * 22;
@@ -1417,6 +1463,39 @@
       ctx.font = 'italic 11px Georgia';
       ctx.textAlign = 'center';
       ctx.fillText(r.label, 0, r.r + 13);
+      ctx.restore();
+    });
+
+    // Phase 13: Shifting Declination Storm Obstacles
+    (state.storms || []).forEach(s => {
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      const sg = ctx.createRadialGradient(0, 0, 4, 0, 0, s.r);
+      sg.addColorStop(0, 'rgba(180, 120, 235, 0.38)');
+      sg.addColorStop(0.65, 'rgba(90, 160, 210, 0.22)');
+      sg.addColorStop(1, 'rgba(90, 160, 210, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(0, 0, s.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating swirl arc
+      const spin = now * 0.0022;
+      ctx.strokeStyle = 'rgba(216, 180, 254, 0.55)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, s.r * 0.65, spin, spin + Math.PI * 1.15);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(168, 218, 220, 0.5)';
+      ctx.beginPath();
+      ctx.arc(0, 0, s.r * 0.42, -spin, -spin + Math.PI * 1.1);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(233, 213, 255, 0.8)';
+      ctx.font = 'bold 9px Georgia';
+      ctx.textAlign = 'center';
+      ctx.fillText('DECLINATION STORM', 0, -s.r - 4);
       ctx.restore();
     });
 
@@ -1953,6 +2032,27 @@
       if (secLeft > 0 && secLeft <= 10 && secLeft !== lastCountdownTickSec) {
         lastCountdownTickSec = secLeft;
         playTone(520 + (10 - secLeft) * 35, 0.05, 'triangle', 0.05);
+      }
+
+      // Phase 13: Update drifting declination storms & shifting wind angle
+      if (state.hasStorms && state.storms.length > 0) {
+        state.stormShiftTimer += dt;
+        state.storms.forEach(s => {
+          s.phase += dt * 0.55;
+          s.x = s.baseX + Math.sin(s.phase) * 95;
+          s.y = s.baseY + Math.cos(s.phase * 0.7) * 58;
+        });
+
+        if (state.stormShiftTimer >= 12) {
+          state.stormShiftTimer = 0;
+          const nextAngle = Math.round((state.wind.angleDeg + 45) % 360);
+          state.wind.angleDeg = nextAngle;
+          state.wind.label = `Storm Gust (${nextAngle}°)`;
+          windTextEl.textContent = state.wind.label;
+          windArrowEl.style.transform = `rotate(${nextAngle - 90}deg)`;
+          setLog(`Declination shift! Wind rotated to ${nextAngle}°. Re-check your Azimuth Needle.`);
+          showToast(`↻ Wind Shifted to ${nextAngle}°`, 'error');
+        }
       }
 
       // Accumulate barometric pressure over time
