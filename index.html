@@ -25,6 +25,7 @@
       </div>
 
       <div class="top-actions">
+        <button id="pauseBtn" class="icon-btn" title="Pause / Resume (P or Esc)">⏸ Pause</button>
         <button id="soundToggle" class="icon-btn" title="Toggle Audio">🔊</button>
         <button id="designToggle" class="icon-btn" title="Phase 1 Design Notes">📜 Rules</button>
         <button id="restartBtn" class="icon-btn" title="Restart Current Level">↻ Reset</button>
@@ -69,6 +70,14 @@
               <div class="res-info">
                 <span class="res-label">WAX SEALS</span>
                 <strong id="waxVal">2</strong>
+              </div>
+            </div>
+
+            <div class="res-card timer-card" id="timerCard" title="Remaining expedition time">
+              <span class="res-icon">⏳</span>
+              <div class="res-info">
+                <span class="res-label">TIMER</span>
+                <strong id="timerVal">03:00</strong>
               </div>
             </div>
           </div>
@@ -168,7 +177,38 @@
     </main>
   </div>
 
-  <!-- Overlay Modal: Win / Lose / Level Clear -->
+  <!-- Main Menu Overlay (MENU state) -->
+  <div id="menuOverlay" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="wax-seal-stamp">✦</div>
+      <h2>Azimuth Atlas</h2>
+      <p>Chart uncharted archipelagos using the brass Azimuth Needle and sliding-bead Distance Abacus before your Ink, Provisions, or Time run dry.</p>
+      <div class="modal-stats">
+        <span>Chart I: <strong>3 Landmarks · 03:00</strong></span>
+        <span>Chart II: <strong>5 Landmarks · 03:30</strong></span>
+      </div>
+      <div class="modal-actions">
+        <button id="startChart1Btn" class="primary-btn">Begin Expedition (Chart I)</button>
+        <button id="startChart2Btn" class="sec-btn">Jump to Chart II (Tempest)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Overlay (PAUSED state) -->
+  <div id="pauseOverlay" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="wax-seal-stamp">⏸</div>
+      <h2>Expedition Paused</h2>
+      <p>The compass and hourglass are held steady until you resume.</p>
+      <div class="modal-actions">
+        <button id="resumeBtn" class="primary-btn">Resume Charting</button>
+        <button id="pauseRestartBtn" class="sec-btn">Restart Current Chart</button>
+        <button id="pauseMenuBtn" class="sec-btn">Return to Main Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Overlay Modal: Win / Lose / Level Clear (VICTORY / DEFEAT states) -->
   <div id="modalOverlay" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="wax-seal-stamp" id="modalSeal">★</div>

@@ -15,7 +15,16 @@
   const LEAGUE_PX = 24; // 1 league = 24 chart pixels
   const SURVEY_RADIUS = 28; // how close a plotted point must land to chart a landmark
 
-  // Two-Level Progression Data
+  // Phase 3: Centralized Game State Enum
+  const GAME_STATES = {
+    MENU: 'menu',
+    PLAYING: 'playing',
+    PAUSED: 'paused',
+    VICTORY: 'victory',
+    DEFEAT: 'defeat'
+  };
+
+  // Two-Level Progression Data (with level-specific timers & resources)
   const LEVELS = [
     {
       id: 1,
@@ -26,6 +35,7 @@
       maxProvisions: 100,
       hull: 100,
       wax: 2,
+      timeLimitSec: 180,
       start: { x: 110, y: 400 },
       wind: { angleDeg: 0, strengthPx: 0, label: 'Calm (0°)' },
       fogEnabled: false,
@@ -48,6 +58,7 @@
       maxProvisions: 105,
       hull: 100,
       wax: 2,
+      timeLimitSec: 210,
       start: { x: 95, y: 255 },
       wind: { angleDeg: 20, strengthPx: 26, label: 'E-NE Gust (1.1 lg)' },
       fogEnabled: true,
@@ -67,7 +78,8 @@
     }
   ];
 
-  // Game State
+  // Centralized Game State
+  let gameMode = GAME_STATES.MENU;
   let levelIndex = 0;
   let state = null;
   let soundOn = true;
@@ -113,6 +125,8 @@
   const hullValEl = document.getElementById('hullVal');
   const hullBarEl = document.getElementById('hullBar');
   const waxValEl = document.getElementById('waxVal');
+  const timerCard = document.getElementById('timerCard');
+  const timerValEl = document.getElementById('timerVal');
   const inkCard = document.getElementById('inkCard');
   const provCard = document.getElementById('provCard');
   const hullCard = document.getElementById('hullCard');
@@ -132,9 +146,19 @@
   const plotBtn = document.getElementById('plotBtn');
   const pingBtn = document.getElementById('pingBtn');
   const refillBtn = document.getElementById('refillBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
   const soundToggle = document.getElementById('soundToggle');
   const designToggle = document.getElementById('designToggle');
   const restartBtn = document.getElementById('restartBtn');
+
+  const menuOverlay = document.getElementById('menuOverlay');
+  const startChart1Btn = document.getElementById('startChart1Btn');
+  const startChart2Btn = document.getElementById('startChart2Btn');
+
+  const pauseOverlay = document.getElementById('pauseOverlay');
+  const resumeBtn = document.getElementById('resumeBtn');
+  const pauseRestartBtn = document.getElementById('pauseRestartBtn');
+  const pauseMenuBtn = document.getElementById('pauseMenuBtn');
 
   const modalOverlay = document.getElementById('modalOverlay');
   const modalSeal = document.getElementById('modalSeal');
@@ -208,7 +232,7 @@
         bead.className = 'bead';
         bead.title = `Set ${i * unit} leagues on ${unit}s rod`;
         bead.addEventListener('click', () => {
-          if (animShip || state.finished) return;
+          if (gameMode !== GAME_STATES.PLAYING || animShip) return;
           if (unit === 5) {
             beadsFives = (beadsFives === i) ? i - 1 : i;
           } else {
@@ -265,8 +289,45 @@
     drawDial();
   }
 
+  // --- Phase 3: Centralized State Transitions & Timer Helpers ---
+  function formatTime(sec) {
+    const clamped = Math.max(0, Math.ceil(sec));
+    const m = Math.floor(clamped / 60);
+    const s = clamped % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function setGameMode(nextMode) {
+    gameMode = nextMode;
+    if (state) {
+      state.finished = nextMode === GAME_STATES.VICTORY || nextMode === GAME_STATES.DEFEAT;
+    }
+
+    menuOverlay.classList.toggle('hidden', nextMode !== GAME_STATES.MENU);
+    pauseOverlay.classList.toggle('hidden', nextMode !== GAME_STATES.PAUSED);
+
+    const isEnd = nextMode === GAME_STATES.VICTORY || nextMode === GAME_STATES.DEFEAT;
+    if (!isEnd) modalOverlay.classList.add('hidden');
+
+    pauseBtn.textContent = nextMode === GAME_STATES.PAUSED ? '▶ Resume' : '⏸ Pause';
+    pauseBtn.classList.toggle('active', nextMode === GAME_STATES.PAUSED);
+    pauseBtn.disabled = nextMode !== GAME_STATES.PLAYING && nextMode !== GAME_STATES.PAUSED;
+
+    if (state) updateHUD();
+  }
+
+  function togglePause() {
+    if (gameMode === GAME_STATES.PLAYING) {
+      setGameMode(GAME_STATES.PAUSED);
+      setLog('Expedition paused. Timer and sailing animations are held.');
+    } else if (gameMode === GAME_STATES.PAUSED) {
+      setGameMode(GAME_STATES.PLAYING);
+      setLog('Expedition resumed. Steady as she goes!');
+    }
+  }
+
   // --- Level Loading ---
-  function loadLevel(idx) {
+  function loadLevel(idx, nextMode = GAME_STATES.PLAYING) {
     levelIndex = idx;
     const def = LEVELS[idx];
     state = {
@@ -278,6 +339,9 @@
       maxProvisions: def.maxProvisions,
       hull: def.hull,
       wax: def.wax,
+      timeLimitSec: def.timeLimitSec,
+      timerRemaining: def.timeLimitSec,
+      elapsedTime: 0,
       ship: { x: def.start.x, y: def.start.y },
       wind: { ...def.wind },
       fogEnabled: def.fogEnabled,
@@ -289,9 +353,8 @@
     };
     animShip = null;
     pingEffect = null;
-    modalOverlay.classList.add('hidden');
     syncAbacusUI();
-    updateHUD();
+    setGameMode(nextMode);
     setLog(
       idx === 0
         ? 'Chart I: Rotate the Azimuth Needle and slide Abacus beads to survey all 3 sunlit landmarks.'
@@ -330,15 +393,20 @@
 
     waxValEl.textContent = state.wax;
 
+    // Timer
+    timerValEl.textContent = formatTime(state.timerRemaining);
+    timerCard.classList.toggle('low', state.timerRemaining <= 30);
+
     // Wind
     windTextEl.textContent = state.wind.label;
     windArrowEl.style.transform = `rotate(${state.wind.angleDeg - 90}deg)`;
 
-    // Buttons
-    const hasWax = state.wax >= 1 && !state.finished && !animShip;
+    // Buttons (active only in PLAYING state)
+    const isPlaying = gameMode === GAME_STATES.PLAYING;
+    const hasWax = isPlaying && state.wax >= 1 && !animShip;
     pingBtn.disabled = !hasWax;
     refillBtn.disabled = !hasWax;
-    plotBtn.disabled = !!animShip || state.finished || getDistanceLeagues() === 0;
+    plotBtn.disabled = !isPlaying || !!animShip || getDistanceLeagues() === 0;
 
     // Objective checklist
     objectiveListEl.innerHTML = '';
@@ -377,7 +445,7 @@
 
   // --- Actions ---
   function plotCourse() {
-    if (animShip || state.finished) return;
+    if (gameMode !== GAME_STATES.PLAYING || animShip) return;
     const leagues = getDistanceLeagues();
     if (leagues <= 0) {
       setLog('Slide at least one bead on the Distance Abacus before plotting.');
@@ -466,7 +534,7 @@
   }
 
   function pingNearestLandmark() {
-    if (state.wax < 1 || state.finished || animShip) return;
+    if (gameMode !== GAME_STATES.PLAYING || state.wax < 1 || animShip) return;
     const remaining = state.landmarks.filter(l => !l.surveyed);
     if (remaining.length === 0) return;
 
@@ -495,7 +563,7 @@
   }
 
   function resupplyShip() {
-    if (state.wax < 1 || state.finished || animShip) return;
+    if (gameMode !== GAME_STATES.PLAYING || state.wax < 1 || animShip) return;
     state.wax -= 1;
     state.ink = Math.min(state.maxInk, state.ink + 35);
     state.provisions = Math.min(state.maxProvisions, state.provisions + 25);
@@ -504,10 +572,27 @@
     updateHUD();
   }
 
+  function triggerDefeat(failReason) {
+    setGameMode(GAME_STATES.DEFEAT);
+    playSfx('lose');
+    modalSeal.textContent = '☠';
+    modalTitle.textContent = 'Expedition Lost';
+    modalBody.textContent = failReason;
+    const doneCount = state.landmarks.filter(l => l.surveyed).length;
+    modalStats.innerHTML = `
+      <span>Charted: <strong>${doneCount}/${state.landmarks.length}</strong></span>
+      <span>Hull: <strong>${state.hull}%</strong></span>
+      <span>Time: <strong>${formatTime(state.timerRemaining)}</strong></span>
+    `;
+    modalPrimaryBtn.textContent = 'Retry Chart';
+    modalSecondaryBtn.textContent = 'Back to Chart I';
+    modalOverlay.classList.remove('hidden');
+  }
+
   function checkEndConditions() {
     const allDone = state.landmarks.every(l => l.surveyed);
     if (allDone) {
-      state.finished = true;
+      setGameMode(GAME_STATES.VICTORY);
       playSfx('win');
       const isLastLevel = levelIndex === LEVELS.length - 1;
       const rank =
@@ -525,7 +610,7 @@
       modalStats.innerHTML = `
         <span>Ink Left: <strong>${state.ink}</strong></span>
         <span>Hull: <strong>${state.hull}%</strong></span>
-        <span>Legs: <strong>${state.legs}</strong></span>
+        <span>Time Left: <strong>${formatTime(state.timerRemaining)}</strong></span>
       `;
       modalPrimaryBtn.textContent = isLastLevel ? 'Play Again (Chart I)' : 'Sail to Chart II →';
       modalSecondaryBtn.textContent = 'Replay This Chart';
@@ -536,24 +621,11 @@
     // Lose checks
     let failReason = null;
     if (state.hull <= 0) failReason = 'Your hull shattered upon the jagged reefs.';
+    else if (state.timerRemaining <= 0) failReason = 'The expedition hourglass ran out before charting completed.';
     else if (state.provisions <= 0 && state.wax === 0) failReason = 'Provisions ran dry with no Wax Seal to resupply.';
     else if (state.ink < 4 && state.wax === 0) failReason = 'Your inkwell is empty with no Wax Seal to refill.';
 
-    if (failReason) {
-      state.finished = true;
-      playSfx('lose');
-      modalSeal.textContent = '☠';
-      modalTitle.textContent = 'Expedition Lost';
-      modalBody.textContent = failReason;
-      const doneCount = state.landmarks.filter(l => l.surveyed).length;
-      modalStats.innerHTML = `
-        <span>Charted: <strong>${doneCount}/${state.landmarks.length}</strong></span>
-        <span>Hull: <strong>${state.hull}%</strong></span>
-      `;
-      modalPrimaryBtn.textContent = 'Retry Chart';
-      modalSecondaryBtn.textContent = 'Back to Chart I';
-      modalOverlay.classList.remove('hidden');
-    }
+    if (failReason) triggerDefeat(failReason);
   }
 
   // --- Rendering: Nautical Chart ---
@@ -924,7 +996,7 @@
 
   // Also allow clicking directly on chart canvas to aim the Azimuth Needle!
   chartCanvas.addEventListener('click', e => {
-    if (animShip || state.finished) return;
+    if (gameMode !== GAME_STATES.PLAYING || animShip) return;
     const rect = chartCanvas.getBoundingClientRect();
     const scaleX = CHART_WIDTH / rect.width;
     const scaleY = CHART_HEIGHT / rect.height;
@@ -941,9 +1013,17 @@
   document.getElementById('degPlus5').addEventListener('click', () => { setBearing(bearingDeg + 5); playSfx('tick'); });
 
   window.addEventListener('keydown', e => {
-    if (e.key === 'ArrowLeft') { setBearing(bearingDeg - 3); }
-    else if (e.key === 'ArrowRight') { setBearing(bearingDeg + 3); }
-    else if (e.key === 'Enter' && !modalOverlay.classList.contains('hidden')) {
+    if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+      if (!designOverlay.classList.contains('hidden')) {
+        designOverlay.classList.add('hidden');
+      } else {
+        togglePause();
+      }
+    } else if (gameMode === GAME_STATES.PLAYING && e.key === 'ArrowLeft') {
+      setBearing(bearingDeg - 3);
+    } else if (gameMode === GAME_STATES.PLAYING && e.key === 'ArrowRight') {
+      setBearing(bearingDeg + 3);
+    } else if (e.key === 'Enter' && !modalOverlay.classList.contains('hidden')) {
       modalPrimaryBtn.click();
     }
   });
@@ -951,6 +1031,13 @@
   plotBtn.addEventListener('click', plotCourse);
   pingBtn.addEventListener('click', pingNearestLandmark);
   refillBtn.addEventListener('click', resupplyShip);
+  pauseBtn.addEventListener('click', togglePause);
+
+  startChart1Btn.addEventListener('click', () => loadLevel(0, GAME_STATES.PLAYING));
+  startChart2Btn.addEventListener('click', () => loadLevel(1, GAME_STATES.PLAYING));
+  resumeBtn.addEventListener('click', () => setGameMode(GAME_STATES.PLAYING));
+  pauseRestartBtn.addEventListener('click', () => loadLevel(levelIndex, GAME_STATES.PLAYING));
+  pauseMenuBtn.addEventListener('click', () => loadLevel(levelIndex, GAME_STATES.MENU));
 
   soundToggle.addEventListener('click', () => {
     soundOn = !soundOn;
@@ -958,7 +1045,7 @@
   });
   designToggle.addEventListener('click', () => designOverlay.classList.remove('hidden'));
   closeDesignBtn.addEventListener('click', () => designOverlay.classList.add('hidden'));
-  restartBtn.addEventListener('click', () => loadLevel(levelIndex));
+  restartBtn.addEventListener('click', () => loadLevel(levelIndex, GAME_STATES.PLAYING));
 
   modalPrimaryBtn.addEventListener('click', () => {
     const won = state.landmarks.every(l => l.surveyed);
@@ -974,8 +1061,23 @@
     loadLevel(won ? levelIndex : 0);
   });
 
-  // --- Phase 2: Main Game Loop (Delta-Time Update + Render) ---
+  // --- Phase 2 & 3: Main Game Loop (State-Gated Delta-Time Update + Render) ---
   function update(dt) {
+    if (gameMode !== GAME_STATES.PLAYING) return;
+
+    // Update expedition countdown timer
+    if (state) {
+      state.elapsedTime += dt;
+      state.timerRemaining = Math.max(0, state.timerRemaining - dt);
+      timerValEl.textContent = formatTime(state.timerRemaining);
+      timerCard.classList.toggle('low', state.timerRemaining <= 30);
+
+      if (state.timerRemaining <= 0 && !animShip) {
+        triggerDefeat('The expedition hourglass ran out before charting completed.');
+        return;
+      }
+    }
+
     if (animShip) {
       // Complete a plotted voyage in ~0.55 seconds regardless of refresh rate
       animShip.t += dt * 1.8;
@@ -1015,10 +1117,10 @@
     initCanvasSystem();
   });
 
-  // Boot
+  // Boot in MENU state
   buildAbacusRods();
   setBearing(45);
-  loadLevel(0);
+  loadLevel(0, GAME_STATES.MENU);
   initCanvasSystem();
   rafId = requestAnimationFrame(gameLoop);
 })();

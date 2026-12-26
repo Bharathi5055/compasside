@@ -199,6 +199,21 @@ body {
   background: rgba(255, 224, 220, 0.85);
 }
 
+.timer-card {
+  border-color: #6b5324;
+  background: rgba(245, 232, 198, 0.85);
+  min-width: 100px;
+}
+
+.timer-card strong {
+  font-variant-numeric: tabular-nums;
+}
+
+#pauseBtn.active {
+  background: rgba(197, 58, 60, 0.45);
+  border-color: #f4a4a5;
+}
+
 .res-icon {
   font-size: 1.05rem;
 }
