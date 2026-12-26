@@ -385,6 +385,51 @@ body {
 .chart-corner.bl { bottom: 6px; left: 6px; border-right: none; border-top: none; }
 .chart-corner.br { bottom: 6px; right: 6px; border-left: none; border-top: none; }
 
+/* Phase 12: Immediate Feedback Toast & Tutorial Column Spotlight */
+.feedback-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: bold;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  z-index: 12;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.feedback-toast.hidden {
+  opacity: 0;
+  transform: translateX(-50%) translateY(8px);
+}
+
+.feedback-toast.success {
+  background: rgba(45, 106, 79, 0.94);
+  border: 1.5px solid #95d5b2;
+  color: #f0fff4;
+}
+
+.feedback-toast.error {
+  background: rgba(158, 42, 43, 0.94);
+  border: 1.5px solid #ffb3b3;
+  color: #fff2f2;
+}
+
+@keyframes tutorialPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(233, 194, 107, 0.2); }
+  50% { box-shadow: 0 0 0 3px rgba(233, 194, 107, 0.8); }
+}
+
+.abacus-row.tutorial-focus .rod,
+.v-col.tutorial-focus .v-track {
+  animation: tutorialPulse 1.15s ease-in-out infinite;
+  border-radius: 6px;
+}
+
 .log-strip {
   background: rgba(54, 37, 22, 0.09);
   border-left: 4px solid var(--wax);

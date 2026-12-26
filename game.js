@@ -146,6 +146,8 @@
   const windArrowEl = document.getElementById('windArrow');
   const windTextEl = document.getElementById('windText');
   const logTextEl = document.getElementById('logText');
+  const feedbackToastEl = document.getElementById('feedbackToast');
+  let toastTimeout = null;
 
   const bearingReadoutEl = document.getElementById('bearingReadout');
   const bearingSlider = document.getElementById('bearingSlider');
@@ -601,13 +603,22 @@
     plotBtn.classList.toggle('locked-on', allLocked && gameMode === GAME_STATES.PLAYING);
     plotBtn.textContent = allLocked ? '✓ Locked On — Plot Course!' : '✒ Plot & Sail Course';
 
+    // Phase 12: Highlight next active column to adjust during guided Level 1
+    const showGuide = !!state.guided && gameMode === GAME_STATES.PLAYING && !animShip;
+    colHundredsEl.parentElement.classList.toggle('tutorial-focus', showGuide && !hDone);
+    colTensEl.parentElement.classList.toggle('tutorial-focus', showGuide && hDone && !tDone);
+    colUnitsEl.parentElement.classList.toggle('tutorial-focus', showGuide && hDone && tDone && !uDone);
+    rodFivesEl.parentElement.classList.toggle('tutorial-focus', showGuide && degMatched && !fivesDone);
+    rodOnesEl.parentElement.classList.toggle('tutorial-focus', showGuide && degMatched && fivesDone && !onesDone);
+
     if (allLocked && !lastMatchedFlags.all && gameMode === GAME_STATES.PLAYING) {
       playSfx('match');
+      showToast('✓ Columns Balanced — Ready to Plot!', 'success');
       if (state.guided && state.legs === 0) {
-        setLog('Guide (Step 3/3): Sums locked! Click "Locked On — Plot Course!" or press Enter to sail.');
+        setLog('Guide (Step 3/3): Target balanced! Click "Locked On — Plot Course!" or press Enter to sail.');
       }
     } else if (state.guided && state.legs === 0 && degMatched && !distMatched && !lastMatchedFlags.degStep && gameMode === GAME_STATES.PLAYING) {
-      setLog('Guide (Step 2/3): Bearing set! Slide beads on the 5s & 1s rods until DIST SUM shows ✓ MATCH.');
+      setLog('Guide (Step 2/3): Bearing aligned! Slide 5s & 1s beads to balance distance with the target.');
       lastMatchedFlags.degStep = true;
     }
     lastMatchedFlags = {
@@ -799,6 +810,16 @@
     logTextEl.textContent = msg;
   }
 
+  function showToast(msg, kind = 'success') {
+    if (!feedbackToastEl) return;
+    feedbackToastEl.textContent = msg;
+    feedbackToastEl.className = `feedback-toast ${kind}`;
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => {
+      feedbackToastEl.classList.add('hidden');
+    }, 2200);
+  }
+
   function updateHUD() {
     levelTitleEl.textContent = state.title;
 
@@ -908,11 +929,13 @@
     const cost = getCourseCost(leagues);
     if (state.ink < cost.ink) {
       setLog(`Not enough Ink (need ${cost.ink}). Spend a Wax Seal to Resupply!`);
+      showToast(`✕ Need ${cost.ink} Ink — Resupply!`, 'error');
       playSfx('reef');
       return;
     }
     if (state.provisions < cost.prov) {
       setLog(`Not enough Provisions (need ${cost.prov}). Spend a Wax Seal to Resupply!`);
+      showToast(`✕ Need ${cost.prov} Prov — Resupply!`, 'error');
       playSfx('reef');
       return;
     }
@@ -962,6 +985,7 @@
       state.provisions = Math.max(0, state.provisions - lostProv);
       state.pressure = Math.min(100, state.pressure + anim.hitReefs.length * 18);
       notes.push(`Grazed ${anim.hitReefs.map(r => r.label).join(' & ')} (−${dmg}% Hull, +${anim.hitReefs.length * 18}% Pressure).`);
+      showToast(`✕ Reef Hit! −${dmg}% Hull`, 'error');
       playSfx('reef');
     }
 
@@ -978,6 +1002,7 @@
     });
 
     if (newlyFound > 0) {
+      showToast(`✓ Stamped Landmark! −28% Pressure`, 'success');
       playSfx('stamp');
     } else if (anim.hitReefs.length === 0) {
       notes.push(`Plotted ${getDistanceLeagues()} lg on bearing ${String(bearingDeg).padStart(3, '0')}°.`);
@@ -1078,8 +1103,10 @@
       modalBody.textContent = isLastLevel
         ? `All ${ledger.total} columns validated before countdown expiry. Royal Rank: ${rank}.`
         : `All ${ledger.validCount}/${ledger.total} landmarks sealed in the ledger! Ready for the Tempest Archipelago?`;
+      const score = Math.round(state.hull * 5 + state.ink * 3 + state.timerRemaining * 2);
       modalStats.innerHTML = `
         <span>Ledger: <strong>LOCKED</strong></span>
+        <span>Score: <strong>${score}</strong></span>
         <span>Time Left: <strong>${formatTime(state.timerRemaining)}</strong></span>
         <span>Hull: <strong>${state.hull}%</strong></span>
       `;
