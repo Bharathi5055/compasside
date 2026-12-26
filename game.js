@@ -84,7 +84,8 @@
         { x: 385, y: 140, r: 21, label: 'Iron Tooth' }
       ],
       storms: [
-        { x: 410, y: 290, baseX: 410, baseY: 290, r: 44, phase: 0 }
+        { x: 410, y: 290, baseX: 410, baseY: 290, r: 44, phase: 0 },
+        { x: 260, y: 210, baseX: 260, baseY: 210, r: 34, phase: 2.1 }
       ]
     }
   ];
@@ -792,6 +793,8 @@
       splitLane: !!def.splitLane,
       hasStorms: !!def.hasStorms,
       stormShiftTimer: 0,
+      laneCycleTimer: 0,
+      blockedLane: null, // { x1, y1, x2, y2, remainingSec, label }
       storms: (def.storms || []).map(s => ({ ...s })),
       pressure: def.guided ? 10 : 18, // slightly higher opening pressure on Level 2
       pressureRate: def.pressureRate || 1.5,
@@ -984,10 +987,20 @@
       distPointToSegment(r.x, r.y, from.x, from.y, to.x, to.y) < r.r + 4
     );
 
-    // Check shifting declination storm intersection
+    // Check shifting declination storm & temporary blocked lane intersections
     const hitStorm = (state.storms || []).some(
       s => distPointToSegment(s.x, s.y, from.x, from.y, to.x, to.y) < s.r
     );
+    const hitBlockedLane =
+      state.blockedLane &&
+      distPointToSegment(
+        (state.blockedLane.x1 + state.blockedLane.x2) / 2,
+        (state.blockedLane.y1 + state.blockedLane.y2) / 2,
+        from.x,
+        from.y,
+        to.x,
+        to.y
+      ) < 42;
 
     playSfx('plot');
     updateHUD();
@@ -999,7 +1012,8 @@
       toY: to.y,
       t: 0,
       hitReefs,
-      hitStorm
+      hitStorm,
+      hitBlockedLane
     };
   }
 
@@ -1021,6 +1035,15 @@
       state.pressure = Math.min(100, state.pressure + 12);
       notes.push('Crossed Declination Storm (−14% Hull, +12% Pressure).');
       showToast('✕ Storm Squall! −14% Hull', 'error');
+      playSfx('reef');
+    }
+
+    if (anim.hitBlockedLane) {
+      state.hull = Math.max(0, state.hull - 12);
+      state.provisions = Math.max(0, state.provisions - 6);
+      state.pressure = Math.min(100, state.pressure + 16);
+      notes.push('Forced a Blocked Lane (−12% Hull, −6 Prov, +16% Pressure).');
+      showToast('✕ Blocked Lane! +16% Pressure', 'error');
       playSfx('reef');
     }
 
@@ -1499,6 +1522,36 @@
       ctx.restore();
     });
 
+    // Phase 14: Temporary Blocked Sea Lane Barrier
+    if (state.blockedLane) {
+      const bl = state.blockedLane;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(239, 71, 74, 0.75)';
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.setLineDash([12, 10]);
+      ctx.beginPath();
+      ctx.moveTo(bl.x1, bl.y1);
+      ctx.lineTo(bl.x2, bl.y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const mx = (bl.x1 + bl.x2) / 2;
+      const my = (bl.y1 + bl.y2) / 2;
+      ctx.fillStyle = 'rgba(130, 20, 24, 0.88)';
+      ctx.fillRect(mx - 62, my - 11, 124, 22);
+      ctx.strokeStyle = '#ffb3b3';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(mx - 62, my - 11, 124, 22);
+
+      ctx.fillStyle = '#fff0f0';
+      ctx.font = 'bold 9.5px Georgia';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`BLOCKED LANE (${Math.ceil(bl.remainingSec)}s)`, mx, my + 0.5);
+      ctx.restore();
+    }
+
     // Plotted ink lines
     state.lines.forEach(line => {
       ctx.save();
@@ -1522,11 +1575,27 @@
       const rawEnd = computeTargetPoint(state.ship.x, state.ship.y, bearingDeg, leagues, false);
       const driftedEnd = computeTargetPoint(state.ship.x, state.ship.y, bearingDeg, leagues, true);
 
+      // Phase 14: Detect route obstruction on preview line
+      const crossesStorm = (state.storms || []).some(
+        s => distPointToSegment(s.x, s.y, state.ship.x, state.ship.y, driftedEnd.x, driftedEnd.y) < s.r
+      );
+      const crossesBlocked =
+        state.blockedLane &&
+        distPointToSegment(
+          (state.blockedLane.x1 + state.blockedLane.x2) / 2,
+          (state.blockedLane.y1 + state.blockedLane.y2) / 2,
+          state.ship.x,
+          state.ship.y,
+          driftedEnd.x,
+          driftedEnd.y
+        ) < 42;
+      const previewObstructed = crossesStorm || crossesBlocked;
+
       // Intended bearing preview
       ctx.save();
       ctx.setLineDash([7, 6]);
-      ctx.strokeStyle = 'rgba(233, 194, 107, 0.85)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = previewObstructed ? 'rgba(239, 71, 74, 0.95)' : 'rgba(233, 194, 107, 0.85)';
+      ctx.lineWidth = previewObstructed ? 2.6 : 2;
       ctx.beginPath();
       ctx.moveTo(state.ship.x, state.ship.y);
       ctx.lineTo(rawEnd.x, rawEnd.y);
@@ -2047,16 +2116,42 @@
           state.stormShiftTimer = 0;
           const nextAngle = Math.round((state.wind.angleDeg + 45) % 360);
           state.wind.angleDeg = nextAngle;
+          state.wind.strengthPx = 20 + Math.round(Math.random() * 14);
           state.wind.label = `Storm Gust (${nextAngle}°)`;
           windTextEl.textContent = state.wind.label;
           windArrowEl.style.transform = `rotate(${nextAngle - 90}deg)`;
           setLog(`Declination shift! Wind rotated to ${nextAngle}°. Re-check your Azimuth Needle.`);
           showToast(`↻ Wind Shifted to ${nextAngle}°`, 'error');
         }
+
+        // Phase 14: Temporary Blocked Sea Lane cycle (opens & closes every ~14s)
+        if (state.blockedLane) {
+          state.blockedLane.remainingSec -= dt;
+          if (state.blockedLane.remainingSec <= 0) {
+            state.blockedLane = null;
+            setLog('Blocked sea lane has reopened. Safe passage restored!');
+            showToast('✓ Sea Lane Reopened', 'success');
+          }
+        } else {
+          state.laneCycleTimer += dt;
+          if (state.laneCycleTimer >= 14) {
+            state.laneCycleTimer = 0;
+            const useUpper = Math.random() > 0.5;
+            state.blockedLane = useUpper
+              ? { x1: 250, y1: 185, x2: 510, y2: 145, remainingSec: 8, label: 'Northern Channel' }
+              : { x1: 280, y1: 345, x2: 560, y2: 315, remainingSec: 8, label: 'Southern Channel' };
+            setLog(`STORM SURGE: ${state.blockedLane.label} temporarily blocked for 8s!`);
+            showToast(`⚠ ${state.blockedLane.label} Blocked!`, 'error');
+          }
+        }
       }
 
-      // Accumulate barometric pressure over time
-      state.pressure = Math.min(100, state.pressure + state.pressureRate * dt);
+      // Accumulate barometric pressure over time (faster when storm/lane blockade is active!)
+      const stormNearShip = (state.storms || []).some(
+        s => Math.hypot(s.x - state.ship.x, s.y - state.ship.y) < 95
+      );
+      const pressureMult = (state.blockedLane ? 1.35 : 1.0) * (stormNearShip ? 1.25 : 1.0);
+      state.pressure = Math.min(100, state.pressure + state.pressureRate * pressureMult * dt);
       if (state.pressure >= 85 && !warnedCritical) {
         warnedCritical = true;
         playSfx('reef');
