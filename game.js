@@ -220,6 +220,42 @@
   const modalStats = document.getElementById('modalStats');
   const modalPrimaryBtn = document.getElementById('modalPrimaryBtn');
   const modalSecondaryBtn = document.getElementById('modalSecondaryBtn');
+  const modalMenuBtn = document.getElementById('modalMenuBtn');
+  const chart1MetaEl = document.getElementById('chart1Meta');
+  const chart2MetaEl = document.getElementById('chart2Meta');
+
+  // Phase 18: Persistent Progression & Best Scores
+  const PROGRESS_KEY = 'azimuth_atlas_progress_v1';
+  let progressData = { cleared: {}, bestScore: {} };
+  try {
+    const saved = localStorage.getItem(PROGRESS_KEY);
+    if (saved) progressData = JSON.parse(saved);
+  } catch (_) {}
+
+  function saveProgress(levelId, score) {
+    progressData.cleared[levelId] = true;
+    const prev = progressData.bestScore[levelId] || 0;
+    if (score > prev) progressData.bestScore[levelId] = score;
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(progressData));
+    } catch (_) {}
+    refreshMenuProgressUI();
+  }
+
+  function refreshMenuProgressUI() {
+    if (chart1MetaEl) {
+      const b1 = progressData.bestScore[1];
+      chart1MetaEl.innerHTML = progressData.cleared[1]
+        ? `Chart I: <strong>★ Cleared · Best ${b1}</strong>`
+        : 'Chart I: <strong>3 Landmarks · 03:30</strong>';
+    }
+    if (chart2MetaEl) {
+      const b2 = progressData.bestScore[2];
+      chart2MetaEl.innerHTML = progressData.cleared[2]
+        ? `Chart II: <strong>♛ Cleared · Best ${b2}</strong>`
+        : 'Chart II: <strong>5 Landmarks · 02:45</strong>';
+    }
+  }
 
   const designOverlay = document.getElementById('designOverlay');
   const closeDesignBtn = document.getElementById('closeDesignBtn');
@@ -1269,6 +1305,7 @@
         ? `All ${ledger.total} columns validated before countdown expiry. Royal Rank: ${rank}.`
         : `All ${ledger.validCount}/${ledger.total} landmarks sealed in the ledger! Ready for the Tempest Archipelago?`;
       const score = Math.round(state.hull * 5 + state.ink * 3 + state.timerRemaining * 2);
+      saveProgress(state.id, score);
       modalStats.innerHTML = `
         <span>Ledger: <strong>LOCKED</strong></span>
         <span>Score: <strong>${score}</strong></span>
@@ -2090,6 +2127,9 @@
       }
     } else if (e.key === 'Enter' && !modalOverlay.classList.contains('hidden')) {
       modalPrimaryBtn.click();
+    } else if ((e.key === 'r' || e.key === 'R') && gameMode !== GAME_STATES.MENU) {
+      loadLevel(levelIndex, GAME_STATES.PLAYING);
+      showToast('↻ Chart Restarted', 'info');
     }
   });
 
@@ -2103,6 +2143,12 @@
   resumeBtn.addEventListener('click', () => setGameMode(GAME_STATES.PLAYING));
   pauseRestartBtn.addEventListener('click', () => loadLevel(levelIndex, GAME_STATES.PLAYING));
   pauseMenuBtn.addEventListener('click', () => loadLevel(levelIndex, GAME_STATES.MENU));
+  if (modalMenuBtn) {
+    modalMenuBtn.addEventListener('click', () => {
+      refreshMenuProgressUI();
+      loadLevel(levelIndex, GAME_STATES.MENU);
+    });
+  }
 
   soundToggle.addEventListener('click', () => {
     soundOn = !soundOn;
@@ -2363,6 +2409,7 @@
 
   // Boot in MENU state
   buildAbacusRods();
+  refreshMenuProgressUI();
   setBearing(45);
   loadLevel(0, GAME_STATES.MENU);
   initCanvasSystem();
