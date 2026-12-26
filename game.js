@@ -56,14 +56,14 @@
     {
       id: 2,
       title: 'II · Declination Storm',
-      ink: 120,
-      maxInk: 120,
-      provisions: 95,
-      maxProvisions: 95,
+      ink: 145,
+      maxInk: 145,
+      provisions: 115,
+      maxProvisions: 115,
       hull: 100,
       wax: 2,
       timeLimitSec: 165,
-      pressureRate: 2.6, // heightened storm pressure
+      pressureRate: 1.45, // balanced storm pressure (tense but fair)
       splitLane: true,
       hasStorms: true,
       start: { x: 90, y: 255 },
